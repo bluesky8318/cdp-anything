@@ -6,6 +6,7 @@ import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { probeVersion } from './cdp.mjs';
 import { resolveBinary } from './pattern.mjs';
+import { isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
 
 export const SESSION_FILE = path.join(os.homedir(), '.cdpa', 'session.json');
 
@@ -53,22 +54,42 @@ export function findRunningInstances(binaryPath) {
   }
 }
 
-// launch：冷启动注入。必须经 confirm() 确认（--yes 跳过）；attach_only 拒绝
+// launch：三态智能启动
+// ① 注册端口已有 CDP 在线 → 直接转 attach（已在运行，零侵入）
+// ② 端口不通：软件未运行 → 提示代为启动（带注册端口）；软件在跑但没开调试端口 → 确认后退出重启注入
+// ③ 注册端口被别的进程占 → 范围内顺延下一个可用端口，并回写用户注册表（一 app 一端口的稳定性靠回写维持）
 export async function launch(pattern, { yes = false, confirmFn = defaultConfirm } = {}) {
   if (pattern.meta.attach_only === true) {
     throw new Error(`「${pattern.name}」是 attach-only（浏览器类，pattern 已标注）——cdpa 永不 launch，请用 cdpa attach <端口> 连接已开调试端口的实例。`);
   }
-  const port = Number(pattern.meta.port);
-  if (!port || port < 9300 || port > 9399) {
-    throw new Error(`pattern 的 port 未登记或不在 9300-9399 段（当前：${pattern.meta.port}）。请在 patterns/registry.json 登记。`);
-  }
+  const preferred = Number(pattern.meta.port);
   const binary = resolveBinary(pattern.meta);
-  const running = findRunningInstances(binary);
 
-  if (running.length > 0 && !yes) {
+  // ① 端口在线 → 转 attach
+  try {
+    await probeVersion(preferred, { timeoutMs: 1500 });
+    const session = await attach(preferred, { appName: pattern.name });
+    return { ...session, reused: true };
+  } catch { /* 端口不通，走启动流程 */ }
+
+  // ③ 预检端口：被别的进程占（TCP 可连但不是我们的 CDP）→ 范围内顺延
+  let port = preferred;
+  let drifted = false;
+  if (await isPortTaken(preferred)) {
+    const reserved = reservedPorts();
+    const picked = await pickPort(preferred, { reserved: new Set([...reserved, preferred]), isTaken });
+    port = picked.port;
+    drifted = true;
+    console.error(`⚠ 注册端口 ${preferred} 被其他进程占用，顺延至 ${port}（已回写注册表）。`);
+    recordPortDrift(pattern.name, port);
+  }
+
+  const running = findRunningInstances(binary);
+  if (!yes) {
     const ok = await confirmFn(
-      `「${pattern.name}」正在运行（pid: ${running.join(', ')}）。\n` +
-      `launch 需要完全退出它，再以调试参数冷启动（未保存状态可能丢失）。\n继续？[y/N] `,
+      running.length > 0
+        ? `「${pattern.name}」正在运行（pid: ${running.join(', ')}）但未开调试端口。\nlaunch 需要完全退出它，再以调试参数冷启动（未保存状态可能丢失）。\n继续？[y/N] `
+        : `「${pattern.name}」当前未运行。可以帮你带调试端口 ${port} 启动它。\n继续？[y/N] `,
     );
     if (!ok) throw new Error('用户取消 launch。');
   }
@@ -81,7 +102,7 @@ export async function launch(pattern, { yes = false, confirmFn = defaultConfirm 
   await waitForPort(port);
   const session = { mode: 'launch', port, app: pattern.name, pid: child.pid ?? null, startedAt: new Date().toISOString(), binary };
   writeSession(session);
-  return session;
+  return { ...session, drifted };
 }
 
 // stop：结束带调试参数的实例并恢复正常启动；attach 会话只清记录（零侵入）
