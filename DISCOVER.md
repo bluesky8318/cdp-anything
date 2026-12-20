@@ -1,0 +1,64 @@
+# DISCOVER.md — 为任意新软件产出 pattern 的方法论
+
+> 本仓库的灵魂文档：一套把「任意 Chromium 内核软件」接入 CDP-Anything 的标准作业程序。skills/cdp-anything/references/discover-checklist.md 是它的 agent 执行清单版；`templates/pattern.template.md` 是产物骨架。
+
+## 总则
+
+- **只写验证过的事实**：pattern 里每一条语义操作、选择器、坑，都必须是你真机跑通的；猜测不进仓库
+- **fail loudly**：失败要报清楚原因；不做静默降级
+- **验证输出**：每个语义操作必须带可程序化判断的成功标准（DOM 断言 / 文件存在 / 返回结构），不信 exit 0
+- **launch 从严**：注入调试参数需要完全退出正在用的 app——执行前明确告知影响并等待确认；浏览器只能 attach
+
+## 七阶段
+
+### 阶段 1 · 识别
+
+- binary 路径：macOS `/Applications/<App>.app/Contents/MacOS/<App>`（Windows/Linux 各自惯例，按平台分列）
+- 确认是 Chromium 内核：存在 `Contents/Frameworks/Electron Framework.framework`（macOS）或等价物
+- 版本号（写进 frontmatter `verified_app_version`）
+- 冲突检查：运行中的实例（`pgrep`）、端口占用（registry.json 里的已分配端口 + 本机在用端口）
+
+### 阶段 2 · 注入
+
+- launch 路径：完全退出 app → 以 `--remote-debugging-port=<registry 分配端口>` 冷启动 → `GET http://127.0.0.1:<port>/json/version` 通
+- attach 路径：app/浏览器已在带端口运行 → 直接连
+- **失败如实记录**：参数被过滤（`/json/version` 永远不通）、单实例锁移交（第二实例秒退）——这类 app 标注「本方案不适用」，不要硬绕
+
+### 阶段 3 · 拓扑
+
+- `GET /json/list` 列出全部 target；逐个记录 title / url / type
+- 截图比对认出主窗口；webview、弹窗、devtools 等辅助 target 各自标注识别方式
+- 写成 frontmatter `targets_topology`（多行）
+
+### 阶段 4 · 探查
+
+- DOM 结构概要：递归穿透 shadow DOM 的容器树（框架应用通常有深度 shadow 层）
+- 无障碍树（Accessibility.getFullAXTree）：canvas 类 app 的兜底感知；若确认 canvas 绘制无 DOM，如实标注「本 pattern 仅坐标/AX 可用」
+- 结论写「平台特征」段：UI 技术形态、单实例锁行为、状态恢复成本、userData 目录
+
+### 阶段 5 · 试错（语义操作）
+
+- 按 web-access 的浏览哲学目标驱动：看（eval 查询）→ 做（click/输入）→ 读结果（eval 断言/截图）
+- 把验证过的操作序列写成「语义操作」条目：完整可复制的 JS / 选择器步骤 + 成功标准
+- 程序化与 GUI 交互结合：真实手势点击（Input 域）能触发文件对话框，JS click 覆盖大多数场景
+
+### 阶段 6 · 固化
+
+- 把「后续操作的前提」写成 check 检查点块（\`\`\`check 围栏：eval 表达式 + 期望值），如主窗口存活、核心容器存在
+- frontmatter 填全：binary、port、verified_app_version、targets_topology
+
+### 阶段 7 · 验收
+
+- `cdpa doctor <app>` 全绿（n/n passed）
+- ≥3 个语义操作端到端走通（launch 的 app 需验证 stop 后恢复正常启动、无残留调试端口）
+- registry.json 登记 + pattern 定稿；闭源商业 app 按 CONTRIBUTING 的收录边界处理
+
+## 各平台启动参数速查（通用机制，逐 app 有效性见各自 pattern）
+
+| 平台 | 注入方式 |
+|---|---|
+| macOS | 直接执行 `/Applications/<App>.app/Contents/MacOS/<App> --remote-debugging-port=<port>` |
+| Windows | `<App>.exe --remote-debugging-port=<port>` |
+| Linux | `<app> --remote-debugging-port=<port>` |
+
+浏览器（Chrome 等）：**只 attach** 已开调试端口的实例；新版 Chrome 对默认用户数据目录 + 调试端口组合有安全限制，具体以官方文档为准并核实后记录。

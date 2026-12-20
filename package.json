@@ -1,0 +1,25 @@
+{
+  "name": "cdp-anything",
+  "version": "0.1.0",
+  "description": "让 agent 经 CDP 操作一切 Chromium 内核软件（Electron 桌面 app + 浏览器）：cdpa 轻运行时 + pattern 经验文件",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "cdpa": "src/cli.mjs" },
+  "files": [
+    "src/",
+    "patterns/",
+    "templates/",
+    "skills/",
+    "docs/",
+    "DISCOVER.md",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/runtime/ tests/patterns/",
+    "doctor": "node src/cli.mjs doctor"
+  },
+  "repository": { "type": "git", "url": "git+https://github.com/bluesky8318/cdp-anything.git" },
+  "keywords": ["cdp", "electron", "agent", "cli", "automation"],
+  "private": false
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "description": "内置 pattern 登记表：端口全局唯一，CI 校验；新增 app pattern 必须在此登记",
+    "port_range": "9300-9399"
+  },
+  "clis": []
+}

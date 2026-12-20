@@ -1,0 +1,41 @@
+---
+app: <app 名，小写，与文件名 app_ 后段一致>
+binary:
+  darwin: [/Applications/<App>.app/Contents/MacOS/<App>]
+  linux: [/usr/bin/<app>]
+  win: ['C:/Program Files/<App>/<App>.exe']
+port: 0                  # registry.json 分配后填入
+attach_only: false       # 浏览器类必为 true（cdpa launch 将拒绝）
+verified_app_version: <doctor 全绿时的 app 版本>
+updated: <YYYY-MM-DD>
+targets_topology: |
+  主窗口 = <识别方式（title/url 特征）>
+  其他 target：<类型、识别方式、是否常驻>
+---
+
+## 平台特征
+
+- UI 技术形态：<标准 DOM / 自研组件库 / canvas（若是 canvas，如实标注「仅 AX/坐标可用」）>
+- 单实例锁：<行为；冷启动注入的注意事项>
+- 状态恢复成本：<重启后会不会丢什么；对 launch 确认口径的意义>
+- userData 目录：<平台路径；浏览器类=数据目录（DevToolsActivePort 所在）>
+
+## 语义操作
+
+### <动作名，如 note.create>
+步骤：
+1. <完整可复制的 JS / 选择器序列>
+验证：<可程序化判断的成功标准>
+发现：<YYYY-MM-DD> @ app <版本>
+
+## 检查点
+
+### main-window-alive
+```check
+eval: <JS 表达式，如 !!document.querySelector('.workspace')>
+expect: true
+```
+
+## 已知陷阱
+
+- <什么会失败、为什么>（发现：<YYYY-MM-DD>）
