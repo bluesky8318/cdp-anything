@@ -45,7 +45,7 @@ expect: true
 |---|---|---|
 | `app` / `domain` | ✅ | 标识；site 型用 domain |
 | `binary` | app 型必填 | 平台 → 候选路径数组的映射 |
-| `port` | app 型必填 | registry.json 分配，全局唯一；CI 校验 |
+| `port` | app 型必填 | 内置：registry.json 分配（CI 校验全局唯一）；用户本地：`cdpa register` 自动分配后回填，真源在 `~/.cdpa/registry.json` |
 | `attach_only` | — | 浏览器类必为 true |
 | `verified_app_version` | ✅ | doctor 全绿时的 app 版本 |
 | `updated` | ✅ | 最后验证日期 |

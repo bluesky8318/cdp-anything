@@ -51,7 +51,8 @@
 
 - `cdpa doctor <app>` 全绿（n/n passed）
 - ≥3 个语义操作端到端走通（launch 的 app 需验证 stop 后恢复正常启动、无残留调试端口）
-- registry.json 登记 + pattern 定稿；闭源商业 app 按 CONTRIBUTING 的收录边界处理
+- 注册进本机注册表：pattern 放 `~/.cdpa/patterns/` → `cdpa register <app>`（格式校验 + doctor 全绿才放行，自动分配 9300-9399 段固定端口）
+- 💡 **贡献**：探索出的新 pattern 或对已有 pattern 的增强，欢迎提 issue（app wishlist）或按 CONTRIBUTING.md 提 PR——本机经验开源化，是本项目迭代的唯一方式
 
 ## 各平台启动参数速查（通用机制，逐 app 有效性见各自 pattern）
 

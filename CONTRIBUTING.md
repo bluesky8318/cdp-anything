@@ -1,5 +1,11 @@
 # 贡献指南
 
+## 典型路径：本地探索 → 注册 → 贡献
+
+1. 按 DISCOVER.md 在本机探索某软件 → pattern 放 `~/.cdpa/patterns/app_<app>.md`
+2. `cdpa register <app>`（自动分配固定端口）→ 日常 `cdpa apps` / `cdpa launch <app>` 使用
+3. 用得顺、或修复了选择器漂移 → 把 pattern（含 registry 条目）PR 上来，让所有人受益
+
 ## 贡献 pattern（最常见）
 
 1. 先读 [DISCOVER.md](DISCOVER.md)（方法论）与 [docs/pattern-spec.md](docs/pattern-spec.md)（文件规范），用 `templates/pattern.template.md` 起步

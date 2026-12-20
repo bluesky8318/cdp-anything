@@ -28,8 +28,13 @@ cdpa targets                      # 列出窗口/页面，标注主窗口
 cdpa eval --target <id> 'document.title'
 cdpa screenshot -o /tmp/shot.png
 
-# 会话制操作桌面 app（注入调试端口，用完还原）
-cdpa launch obsidian              # 冷启动 Obsidian 并开调试端口（launch 前会要求确认）
+# 注册与查看（注册表 = 内置 pattern + 用户注册；一软件一固定端口，9300-9399 段）
+cdpa apps                         # 哪些软件已注册、哪个现在可连（●在线/○离线）
+cdpa register <app>               # 本地探索好的 pattern 注册进注册表（自动分配端口）
+
+# 会话制操作桌面 app（智能启动，用完还原）
+cdpa launch obsidian              # 端口在线→直接连；未运行→帮你带端口启动；
+                                  # 在跑无端口→退出重启注入（从严确认）
 cdpa pattern show obsidian        # 读它的经验文件：拓扑、语义操作
 cdpa doctor obsidian              # 跑 pattern 检查点，输出 n/n passed
 cdpa stop obsidian                # 关掉带调试参数的实例，恢复正常启动

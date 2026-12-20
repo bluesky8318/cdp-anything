@@ -41,4 +41,5 @@
 
 - [ ] `cdpa doctor <app>` 全绿（n/n passed）
 - [ ] launch 类：`cdpa stop` 后恢复正常启动、无残留调试端口
-- [ ] registry.json 登记 + 文件改名 `patterns/app_<app>.md` + 按 CONTRIBUTING 提交（附 doctor 输出）
+- [ ] 本机注册：pattern 放 `~/.cdpa/patterns/` → `cdpa register <app>` → 日常 `cdpa apps` / `cdpa launch <app>`
+- [ ] 💡 贡献回上游：提 issue 或按 CONTRIBUTING 提交 pattern + registry 条目（附 doctor 全绿输出）
