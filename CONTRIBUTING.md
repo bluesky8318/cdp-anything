@@ -11,7 +11,7 @@
 1. 先读 [DISCOVER.md](DISCOVER.md)（方法论）与 [docs/pattern-spec.md](docs/pattern-spec.md)（文件规范），用 `templates/pattern.template.md` 起步
 2. 按 app 型命名：`patterns/app_<app>.md`；站点经验：`patterns/site_<domain>.md`
 3. 在 `patterns/registry.json` 登记（app 名、端口、verified 版本、维护者）——端口不得与已有条目冲突
-4. **PR 必须附**：本地 `cdpa.mjs doctor <app>` 全绿输出 + app 版本号。真机验证进不了 CI，你的真机证据就是质量锚点
+4. **PR 必须附**：本地 `cdpa.mjs doctor <app>` 全绿输出 + app 版本号。真机验证进不了 CI，你的真机证据就是质量锚点；agent 类 app（豆包、ZCode、WorkBuddy 等）的派发类语义操作必须是真实发送过的，发送前取得账号所有者同意
 5. 脱敏清单：不出现个人用户名/家目录/账号；binary 路径写平台惯例候选数组（darwin/linux/windows 分列）；语义操作里的选择器是 UI 结构事实，可写
 
 ## 收录边界

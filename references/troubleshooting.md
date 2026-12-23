@@ -13,3 +13,13 @@
 | agent 沙箱读 userData 报 EPERM | macOS TCC 保护路径 | 不在沙箱里读该路径；把需要的文件操作写成命令交给用户终端执行 |
 | launch 确认卡住不返回 | 非交互环境读 stdin 阻塞 | 脚本/CI 场景用 `--yes`；交互场景保持确认（从严口径） |
 | doctor 某检查点红 | app 升级导致选择器漂移 | 按 pattern-discipline 回写：修选择器 → 更新 verified_app_version 与 updated |
+| launch / 手动 `open` 后 app 秒退，stderr 有 `<App>: bad option: --remote-debugging-port=N` | 启动方环境带 `ELECTRON_RUN_AS_NODE=1`（在 Electron 类 agent 的内嵌终端里常见）；macOS `open` 会把调用方环境传给 app，Electron 应用就以 Node 模式启动 | `cdpa.mjs launch` 已剔除该变量与 `NODE_OPTIONS`；手动启动用 `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS open -a <App> --args --remote-debugging-port=<port>`。抓 stderr 最快：`open --stderr <文件> …` |
+| launch 后秒退，stderr 只有「[security] Debugging switches are unavailable in packaged applications.」 | 厂商在 app 自己的代码里黑名单了 `remote-debugging-port` / `remote-debugging-pipe` / `inspect*`，打包版里还删 `NODE_OPTIONS`、fuse 关掉 NodeOptionsEnv / NodeCliInspectArguments（实测小米互联服务 4.0.5） | 走不了 CDP——如实记录，不做注入式绕过；另找官方 API 或其它通道 |
+| launch 成功但紧接着 doctor / eval 报找不到 target 或 title 为空 | 页面还在加载，窗口 title 没出来 | launch 会等 default_target 最多 10 秒；超时后 `cdpa.mjs targets` 看，等 title 出来再 doctor |
+| `--target <title>` 报「有歧义：N 个 target…」 | 多个 target 的 title 或 url 相同（如小米云服务的云相册与设置页都叫 Xiaomi Cloud） | 按报错列出的候选改用 url 片段（`--target entries/gallery.html`）或 target id；不要靠 title |
+| 目标页面在 targets 里是 `[webview]`，对主窗口 eval 找不到元素 | 模块页是独立的 webview target，不在主窗口的 frame 树里 | `--target` 指到那个 webview（title 或 url 片段）；id 每次启动都变，别写死 |
+| 同一页面几个 tab 的统计数加在一起 | tab 面板常驻挂载，只切换显示 | 选择器限定在当前面板内（如 `.ant-tabs-tabpane-active …`） |
+| launch 等满 20 秒报「调试端口没有就绪」，启动日志里没有任何提示 | app 在新版本里把调试开关静默剥掉了（实测 WorkBuddy 国内版 5.14.0），或者被别的机制拦下 | 先看 launch 开头有没有「⚠ 已安装版本 X，pattern 验证过的是 Y」——版本不一致就按 pattern-discipline 重验；确认是新版封了开关 → 如实记录，不绕过 |
+| launch / stop 开头打印「⚠ 已安装版本 … pattern 验证过的是 …」 | app 自动升级了 | `cdpa.mjs doctor <app>` 看检查点与版本行；全绿也要把 pattern 里的语义操作挑关键的重验，再更新 `verified_app_version` |
+| 对 app 进程发 SIGTERM 后窗口关了、进程还在 | 这个 app 不响应 SIGTERM（实测 WorkBuddy） | cdpa 的 launch / stop 会先走 CDP `Browser.close` 与 Apple Event quit；手动处理用 `osascript -e 'tell application id "<bundle id>" to quit'`，不要 `kill -9` |
+| stop 之后立刻 launch，报「调试端口没有就绪」 | 恢复启动的实例还没起来，新实例输掉单实例锁竞争后退出 | 等 stop 报告恢复（或「没等到进程」）后再操作；先 `cdpa.mjs apps` 确认状态 |

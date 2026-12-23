@@ -2,8 +2,9 @@
 name: cdp-anything
 description: >
   操作 Chromium 内核软件（Electron 桌面 app 与浏览器）时使用：经 CDP 直接读写 UI、执行 JS、
-  真实手势点击、截图验证。触发场景：要求操作桌面应用界面（如 Obsidian、Postman、flomo 等无
-  官方 CLI 的 app）、为无 API 的软件做流程自动化、或提到 cdpa / CDP / remote-debugging。
+  真实手势点击、截图验证。触发场景：要求操作桌面应用界面（如小豆芽、小米云服务、豆包、ZCode 等
+  无官方 CLI 的 app）、给豆包 / ZCode / WorkBuddy 这类桌面 agent 派任务并取回结果、为无 API 的
+  软件做流程自动化、或提到 cdpa / CDP / remote-debugging。
   浏览器任务优先直接用 web-access skill；需要与桌面 app 同一套入口时才用本 skill 的浏览器后端。
 license: MIT
 metadata:
@@ -45,6 +46,8 @@ node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} �
 - **按名字，不碰端口**：已注册的软件用 `cdpa.mjs use <app>` 切过去，或任意命令加 `--app <app>`；只有「有调试端口但没注册」的目标才用 `cdpa.mjs attach <端口> --app <名称>`（零侵入）
 - **浏览器走 web-access**：chrome / edge 是浏览器型（`backend: web-access`）。首次 `cdpa.mjs register chrome` 会弹**一次**浏览器授权窗——执行前先告知用户；之后所有操作必须 `--target <id|url|title>` 指定 tab（不替用户挑 tab），`key` / `ax` 不可用。未连接时命令会报错并给出下一步——**不要改成直连**（浏览器逐连接弹授权窗）；proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个 web-access 实例）时设环境变量 `CDPA_WEB_ACCESS_PROXY`
 - **launch 须确认**：`launch` 会完全退出正在用的 app 再注入重启，未保存状态可能丢失——每次都向用户确认后才执行；pattern 标 `attach_only: true`（浏览器）的，launch 会被拒绝，不要尝试
+- **版本变了要重验**：launch 与 doctor 会把已安装版本和 pattern 的 `verified_app_version` 比对并提示——不一致时先 doctor、再按 pattern 里的语义操作重验，别直接信任旧经验
+- **给 agent 派任务先报备**：豆包 / ZCode / WorkBuddy 这类 app 本身就是 agent——发送就是派任务，会消耗用户的额度并在用户的账号里留下记录；每次把要发的任务文本告诉用户后再发，用户正在运行的任务不要打断
 - **stop 必收尾**：launch 起的会话结束前 `cdpa.mjs stop <app>` 还原正常启动；attach 的只需断开
 
 ## 工作流
@@ -79,6 +82,10 @@ node "$CDPA" eval --app chrome --target https://example.com 'document.title'
 
 # 有调试端口但没注册的实例
 node "$CDPA" attach 9223 --app myapp && node "$CDPA" eval --target <id> 'document.title'
+# 没开调试口的桌面 app：launch 会先向用户确认，再带参数冷启动；用完 stop 还原
+node "$CDPA" launch doubao && node "$CDPA" doctor doubao
+node "$CDPA" stop doubao
+
 node "$CDPA" screenshot -o /tmp/verify.png   # 用截图/eval 断言验证结果，不是「没报错就算成」
 ```
 

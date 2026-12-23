@@ -40,11 +40,27 @@ cdpa.mjs targets                     # 认窗口 / tab
 cdpa.mjs eval 'document.title'       # 读状态（桌面 app 默认作用于主窗口）
 cdpa.mjs doctor xiaodouya           # 跑 pattern 检查点，输出 n/n passed
 
+cdpa.mjs launch doubao               # 没开调试口的桌面 app：确认后带参数冷启动（已运行的会先请它退出）
+cdpa.mjs use doubao                   # 豆包这类 agent：之后按 pattern 的「派发一个任务并等它完成」发任务、读回复
+cdpa.mjs stop doubao                 # 用完还原：结束调试实例，恢复正常启动
+
 cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需要 web-access）
 cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
-
-cdpa.mjs launch <你注册的桌面 app>   # 智能启动（执行前确认）；用完 cdpa.mjs stop 还原
 ```
+
+## 现在支持哪些软件
+
+| 软件 | 类型 | pattern 里验证过的操作 | 验证版本 | 备注 |
+|---|---|---|---|---|
+| 小豆芽 | `xiaodouya` | 账号清单与筛选、导航分组、读内嵌的平台后台页面 | 4.2.47 | 自己开调试口（attach_only），cdpa 永不 launch |
+| 小米云服务 | `micloud` | 云相册：按月读照片数与清单、相册清单、预览详情（只读） | 3.0.2 | 模块页是独立 webview，要指定 `--target` |
+| 豆包 | `doubao` | 派发任务、等完成、读回复、运行中停止、切换会话 | 2.40.20 | 对话模式；agent 类，发送消耗额度 |
+| ZCode | `zcode` | 派发任务、排队、停止、读回复 | 4.2.1 | agent 类，发送消耗额度 |
+| WorkBuddy AI（国际版） | `workbuddy-ai` | 派发任务、等完成、读回复、运行中停止、切换会话 | 5.11.7 | agent 类，发送消耗额度 |
+| WorkBuddy（国内版） | `workbuddy` | 同上（在 5.13.2 上验证过） | 5.13.2 | **5.14.0 起厂商剥离了调试开关，开不了调试口**，见 pattern |
+| Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
+
+其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern；小米互联服务（超级小爱）在打包版里拒绝了调试参数，本方案不适用。
 
 ## 目录
 
@@ -59,7 +75,7 @@ cdpa.mjs launch <你注册的桌面 app>   # 智能启动（执行前确认）�
 | `scripts/pattern.mjs` / `doctor.mjs` / `discover.mjs` / `validate.mjs` | pattern 解析 / 检查点 / 采集草稿 / 格式校验 |
 | `scripts/keys.mjs` / `selectors.mjs` | 按键名与修饰键 → 真实 CDP 按键事件；`text=` 文本选择器定位 |
 | `scripts/paths.mjs` / `version.mjs` | 配置目录与版本号的唯一出处 |
-| `patterns/` | 内置 pattern（`app_<app>.md`、`site_<domain>.md`）与 `registry.json`；现有：`chrome`（浏览器型）、`xiaodouya`（小豆芽，桌面型） |
+| `patterns/` | 内置 pattern（`app_<app>.md`、`site_<domain>.md`）与 `registry.json`；现有：`chrome`（浏览器型）、`xiaodouya`（小豆芽）、`micloud`（小米云服务）、`doubao`（豆包）、`zcode`、`workbuddy-ai`、`workbuddy` |
 | `references/` | 按需加载：命令速查、生命周期、pattern 纪律、discover 清单、故障排查 |
 | `templates/` | 新 pattern 骨架 |
 | `docs/` | pattern 规范、安全说明、架构决策记录（ADR） |

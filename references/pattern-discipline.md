@@ -9,6 +9,7 @@
 - pattern 内容标注了发现日期与 app 版本，**只代表当时验证过**
 - 按 pattern 操作失败时：不要反复重试同一姿势——回退通用模式（eval 探查 DOM → 找新选择器），成功后把修正回写 pattern
 - app 升级后选择器可能漂移：`cdpa.mjs doctor <app>` 跑检查点，全绿才继续信任该 pattern 的语义操作；有红 → 语义操作需重新验证
+- doctor 与 launch 都会打印「app 版本：已安装 X / pattern 验证 Y」：不一致时检查点全绿也不代表语义操作仍成立（2026-12-23 实测 WorkBuddy 5.13.2 → 5.14.0：界面没变，调试开关被封）——重验后更新 `verified_app_version` 与 `updated`；验证不了就保留旧版本号，在「平台特征」里写明新版本的限制
 
 ## 回写纪律（继承 web-access 三原则 + 一条）
 
