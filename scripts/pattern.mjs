@@ -2,14 +2,20 @@
 // 型别的单一真源是文件名前缀：app_* 为应用型，site_* 为站点型
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { PATTERNS_DIR } from './paths.mjs';
 
 export const BUILTIN_DIR = path.resolve(import.meta.dirname, '../patterns');
-export const LOCAL_DIR = path.join(os.homedir(), '.cdpa', 'patterns');
+export const LOCAL_DIR = PATTERNS_DIR;
 
 function parseScalar(v) {
-  const t = v.trim();
+  // 行尾注释（如「attach_only: false  # 说明」）：非引号/容器开头的值从第一个「 #」截断；URL 里的 # 前没有空白，不受影响
+  let t = v.trim();
+  if (!/^["[{]/.test(t)) t = t.replace(/\s+#.*$/, '').trim();
   try { return JSON.parse(t); } catch { /* 非 JSON 则按字符串 */ }
+  if (/^\[.*\]$/.test(t)) {
+    // 规范示例的写法：[/path/a, /path/b]（元素不加引号）→ 按逗号拆成数组；单个元素也是数组，不能变成字符串
+    return t.slice(1, -1).split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+  }
   if (t === 'true') return true;
   if (t === 'false') return false;
   return t;
@@ -49,9 +55,10 @@ export function parseFrontmatter(text) {
 }
 
 // ```check 围栏块：eval + expect（expect 为 JSON，解析失败按字符串）
+// 检查点名三级取值：围栏里的 name: → 围栏上方最近的 markdown 标题（该标题下只挂这一个检查点时）→ check-N
 export function parseChecks(body) {
-  const checks = [];
-  const re = /```check\r?\n([\s\S]*?)```/g;
+  const blocks = [];
+  const re = /```check[ \t]*\r?\n([\s\S]*?)```/g;
   let m;
   while ((m = re.exec(body))) {
     const fields = {};
@@ -59,13 +66,25 @@ export function parseChecks(body) {
       const km = line.match(/^(\w+):\s*(.*)$/);
       if (km) fields[km[1]] = km[2];
     }
-    if (fields.eval) {
-      let expect = fields.expect;
-      try { expect = JSON.parse(fields.expect ?? 'true'); } catch { /* 保留字符串 */ }
-      checks.push({ name: fields.name ?? `check-${checks.length + 1}`, eval: fields.eval, expect });
-    }
+    if (fields.eval) blocks.push({ fields, heading: nearestHeading(body, m.index) });
   }
-  return checks;
+  const perHeading = new Map();
+  for (const b of blocks) if (b.heading) perHeading.set(b.heading, (perHeading.get(b.heading) ?? 0) + 1);
+  return blocks.map((b, i) => {
+    let expect = b.fields.expect;
+    try { expect = JSON.parse(b.fields.expect ?? 'true'); } catch { /* 保留字符串 */ }
+    const named = b.fields.name?.trim() || (b.heading && perHeading.get(b.heading) === 1 ? b.heading : null);
+    return { name: named ?? `check-${i + 1}`, eval: b.fields.eval, expect };
+  });
+}
+
+// 围栏上方最近的 markdown 标题文本（去掉尾部 # 与 {#id}）；没有标题则 null
+function nearestHeading(body, index) {
+  let last = null;
+  for (const h of body.slice(0, index).matchAll(/^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*\r?$/gm)) {
+    last = h[1].replace(/[ \t]+\{#[^}]*\}[ \t]*$/, '').trim();
+  }
+  return last;
 }
 
 export function typeOf(filename) {
@@ -106,8 +125,12 @@ export function listPatterns() {
 export function resolveBinary(meta) {
   const b = meta.binary ?? {};
   const platform = process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win' : 'linux';
-  const candidates = b[platform] ?? [];
-  for (const p of candidates) if (fs.existsSync(p)) return p;
+  // 候选必须是数组（单个字符串也接受）；只有「存在且是文件」才算命中——目录（如 /）不算
+  const raw = b[platform] ?? [];
+  const candidates = (Array.isArray(raw) ? raw : [raw]).filter((p) => typeof p === 'string' && p.trim() !== '');
+  for (const p of candidates) {
+    try { if (fs.statSync(p).isFile()) return p; } catch { /* 不存在或不可读：看下一个 */ }
+  }
   throw new Error(
     `在 ${platform} 上找不到 ${meta.app ?? '目标'} 的可执行文件。候选：${JSON.stringify(candidates)}。` +
     `请确认已安装，或在 pattern 的 binary.${platform} 里修正路径。`,

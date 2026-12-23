@@ -12,7 +12,7 @@
 
 ## 已知边界
 
-- Chrome 新版对「默认用户数据目录 + 远程调试端口」组合有安全限制，可能要求独立数据目录启动——浏览器通道（attach-only）受此影响，行为以官方文档为准，逐版本核实后记录在对应 pattern
+- 浏览器（chrome / edge）**永不由 cdpa 启动**：Chrome 136 起 `--remote-debugging-port` 对默认数据目录失效（官方要求搭配 `--user-data-dir`）；Chrome 144 起改为 `chrome://inspect/#remote-debugging` 开关 + **逐连接授权弹窗**。cdpa 的浏览器后端不直连浏览器，只复用 web-access proxy 已获授权的那一条长连接——授权与连接安全由 web-access 自己的机制约束，cdpa 不扩大它。详见 [docs/security-notes.md](docs/security-notes.md)
 - 主进程不可达：CDP 只到渲染层，无法读取 Node 主进程数据；这既是能力边界也是安全边界
 
 ## 报告漏洞

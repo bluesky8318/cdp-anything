@@ -1,6 +1,6 @@
 # pattern 文件规范 v1
 
-pattern 是「某软件怎么被 CDP 操作」的经验文件，纯 markdown + YAML frontmatter，由 agent 解释执行、cdpa doctor 校验检查点。**文件名前缀即型别单一真源**：`app_<app>.md` / `site_<domain>.md`。
+pattern 是「某软件怎么被 CDP 操作」的经验文件，纯 markdown + YAML frontmatter，由 agent 解释执行、cdpa.mjs doctor 校验检查点。**文件名前缀即型别单一真源**：`app_<app>.md` / `site_<domain>.md`。
 
 ## app 型：`patterns/app_<app>.md`
 
@@ -11,7 +11,7 @@ binary:
   darwin: [/Applications/Obsidian.app/Contents/MacOS/Obsidian]
   linux: [/usr/bin/obsidian]
 port: 9301
-attach_only: false          # true 则 cdpa launch 直接拒绝（浏览器必标）
+attach_only: false          # true 则 cdpa.mjs launch 直接拒绝（浏览器必标）
 verified_app_version: 1.11.x
 updated: 2026-12-21
 targets_topology: |
@@ -39,22 +39,57 @@ expect: true
 - 什么会失败、为什么（标注发现日期）
 ````
 
+### 浏览器型示例：`backend: web-access`
+
+````markdown
+---
+app: chrome
+kind: browser
+backend: web-access
+attach_only: true
+inspect_url: chrome://inspect/#remote-debugging
+data_dir:
+  darwin: ~/Library/Application Support/Google/Chrome
+  linux: ~/.config/google-chrome
+  win: %LOCALAPPDATA%/Google/Chrome/User Data
+verified_app_version: <doctor 全绿当天的浏览器版本>
+updated: <日期>
+targets_topology: |
+  每个 tab 一个 page target；没有默认 tab，操作必须显式 --target
+---
+
+## 检查点
+### browser-identity
+```check
+eval: navigator.userAgent.includes('Chrome/')
+expect: true
+```
+````
+
+浏览器型没有端口、没有 `binary`：端口由浏览器每次启动时写进 `<data_dir>/DevToolsActivePort`，连接由 web-access proxy 持有，cdpa 永不直连（选型与依赖边界见 [ADR-0001](adr/0001-routing-proxy-vs-direct.md)）。doctor 的检查点在 `about:blank` 临时 tab 上执行（不碰用户的 tab），所以只写与站点无关的断言。
+
 ### 字段说明
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `app` / `domain` | ✅ | 标识；site 型用 domain |
-| `binary` | app 型必填 | 平台 → 候选路径数组的映射 |
-| `port` | app 型必填 | 内置：registry.json 分配（CI 校验全局唯一）；用户本地：`cdpa register` 自动分配后回填，真源在 `~/.cdpa/registry.json` |
-| `attach_only` | — | 浏览器类必为 true |
+| `binary` | 桌面 app 必填（浏览器型不填） | 平台 → 候选路径数组的映射 |
+| `port` | 桌面 app 必填（浏览器型不填） | 注册表里的固定端口，9300-9399 段。例外：app 主进程自己写死了调试口（如 `appendSwitch('remote-debugging-port', …)`），按实际端口登记并在 registry.json 标 `external: true`、pattern 标 `attach_only: true` |
+| `attach_only` | 浏览器型必为 true | true 则 cdpa.mjs launch 直接拒绝 |
+| `backend` | 浏览器型必填 | `web-access`：连接由本机 web-access proxy 持有，cdpa 永不直连浏览器；缺省即 `direct`（桌面 app） |
+| `data_dir` | 浏览器型必填 | 各平台用户数据目录（含 `Local State` 的那一层，即浏览器身份）；写 `~` / `%LOCALAPPDATA%` 占位，不写个人路径 |
+| `inspect_url` | 浏览器型必填 | 开启远程调试的设置页（Chrome `chrome://inspect/#remote-debugging`，Edge `edge://inspect/#remote-debugging`） |
+| `proxy` | 浏览器型可选 | 覆盖 web-access proxy 地址，缺省 `http://127.0.0.1:3456` |
 | `verified_app_version` | ✅ | doctor 全绿时的 app 版本 |
 | `updated` | ✅ | 最后验证日期 |
 | `targets_topology` | app 型必填 | 主窗口识别方式 + 其他 target 说明 |
+| `default_target` | 多窗口 app 建议写 | 省略 `--target` 时默认作用的 target：title / url / id 之一（精确匹配，规则同 `--target`）。不写则取第一个 page；声明了但该 target 不在列表里，操作命令报错而不是落到别的窗口 |
 
 ### 语义操作与检查点
 
 - **语义操作**：完整可复制的步骤（JS/选择器序列）+ 可程序化判断的验证标准 + 发现日期与版本。只写真机跑通的。
 - **检查点**（```check 块）：`eval` 一个 JS 表达式，`expect` 是 JSON 期望值。doctor 连真机逐个执行，输出 n/n passed。检查点是「后续操作的前提」（如主容器存在），不是语义操作的复述。
+- **检查点名**：doctor 的输出直接用它。一个检查点配一个小标题（`### main-window-alive`），名字取自围栏上方最近的标题；围栏里也可以写 `name:` 覆盖。两者都没有（或同一个标题下挂了多个检查点）才显示 `check-N`。
 
 ## site 型：`patterns/site_<domain>.md`
 
@@ -64,4 +99,4 @@ expect: true
 
 1. 只写验证过的事实；经验是「提示」不是「保证」，按它操作失败时回退通用模式，修好即回写
 2. 脱敏：个人用户名、家目录、账号不进内置 pattern（binary 用平台惯例候选数组）
-3. 本地覆盖：`~/.cdpa/patterns/` 同名文件优先于内置；doctor 做全局端口冲突校验
+3. 本地覆盖：`~/.cdp-anything/patterns/` 同名文件优先于内置；doctor 做全局端口冲突校验

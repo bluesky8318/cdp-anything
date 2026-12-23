@@ -1,7 +1,7 @@
 // registry.test.mjs — 端口分配与注册表合并逻辑（纯函数注入探测，无真机依赖）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickPort, PORT_MIN, PORT_MAX, builtinEntries, allEntries } from '../../src/registry.mjs';
+import { pickPort, PORT_MIN, PORT_MAX, builtinEntries, allEntries } from '../../scripts/registry.mjs';
 
 const noneTaken = async () => false;
 

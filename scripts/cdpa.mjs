@@ -1,0 +1,503 @@
+#!/usr/bin/env node
+// cdpa.mjs — cdp-anything 的命令入口（skill 脚本，不是全局命令）：node <skill>/scripts/cdpa.mjs <命令> …
+// 零依赖：手写参数解析。所有命令 fail loudly（错误带原因与下一步指引）。只面向 agent
+// 名称路由：命令用 --app <名字> 或当前会话（cdpa.mjs use <app>）定位目标，agent 与 skill 不碰端口（docs/adr/0001）
+import { listTargets, pickTarget, withTarget, evalJs, screenshotToFile } from './cdp.mjs';
+import { attach, launch, stop, readSession, writeSession } from './lifecycle.mjs';
+import { loadPattern, listPatterns } from './pattern.mjs';
+import { allEntries, appsWithStatus, registerApp, unregisterApp } from './registry.mjs';
+import { resolveApp } from './resolve.mjs';
+import * as wa from './webaccess.mjs';
+import { runDoctor } from './doctor.mjs';
+import { runDiscover } from './discover.mjs';
+import { findWebAccessDir, missingWebAccessMessage } from './browser.mjs';
+import { VERSION } from './version.mjs';
+import { describeKey, parseModifiers } from './keys.mjs';
+import { isTextSelector, jsClickByText, locateExpression, textOf } from './selectors.mjs';
+
+
+const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（skill 脚本，不是全局命令）
+
+用法：node <skill>/scripts/cdpa.mjs <命令> …   （<skill> = 本 skill 目录；下表省略这个前缀）
+  cdpa.mjs apps [--json]                     列出全部已注册软件：端口/后端、在线状态、pattern 来源
+  cdpa.mjs register <app> [--port <n>]       注册 pattern（须先 discover 验证）；浏览器（如 chrome）= 申请授权 + 连接
+  cdpa.mjs unregister <app>                  从用户注册表移除
+  cdpa.mjs use <app>                         按名字切到已注册软件（之后命令默认作用于它，不碰端口）
+  cdpa <命令> --app <app>                单次按名字指定目标（不写会话）
+  cdpa.mjs attach <端口> [--app <名称>]      连接已开调试端口的实例（浏览器/已注入的 app）
+  cdpa.mjs launch <app> [--yes]              智能启动：端口在线转 attach；未运行则代为启动；
+                                          在跑无端口则退出重启注入（attach_only 拒绝；从严确认）
+  cdpa.mjs stop [<app>]                      结束 launch 实例并恢复正常启动
+  cdpa.mjs targets [--json] [--target <ref>] 列 targets（★ = 省略 --target 时的默认：pattern 的 default_target，
+                                          没写则第一个 page；浏览器后端的操作都要 --target 指定 tab）
+  cdpa.mjs eval <js> [--target <ref>]        执行 JS（returnByValue）
+  cdpa.mjs click <selector|text=文本>        JS 点击（el.click()）；text= 按可见文本精确定位
+  cdpa.mjs clickAt <selector|text=文本>      真实手势点击（Input 域，可触发文件对话框；浏览器后端不支持 text=）
+  cdpa.mjs clickXY <x> <y>                   坐标真实点击（可跨 iframe）
+  cdpa.mjs type <text>                       输入文本（Input.insertText）
+  cdpa.mjs key <key> [--modifiers ctrl,alt]  按键（Backspace/Enter/Escape/Tab/ArrowLeft…/F5/a；浏览器后端不支持）
+  cdpa.mjs scroll <y|top|bottom>             滚动当前 target
+  cdpa.mjs screenshot [-o <路径>]            截图当前 target（默认 /tmp/cdpa-shot.png）
+  cdpa.mjs ax [--target <ref>]               无障碍树（canvas 类兜底感知；浏览器后端不支持）
+  cdpa.mjs frames [--target <ref>]           列 frame（跨进程 iframe 采集前先看）
+  cdpa.mjs pattern list|show <app>           列出/查看 pattern
+  cdpa.mjs doctor <app> [--json]             跑 pattern 检查点（按名字解析；未注册的用当前会话）
+  cdpa.mjs discover <app>                    采集 pattern 草稿（拓扑/截图/DOM 概要）
+  cdpa.mjs session                           查看当前会话
+
+两种后端（docs/adr/0001-routing-proxy-vs-direct.md）：
+  direct      桌面 app（Electron）：本脚本自己连 CDP 端口，逐命令建连、用完即断
+  web-access  浏览器（chrome 等）：经本机 web-access proxy 的 HTTP API 操作——一条长连接只授权一次；
+              proxy 不在/未连接时命令直接报错，不回退直连
+
+强依赖 web-access（另一个 skill）：未安装时所有命令停下并提示安装——先跑 scripts/check-deps.mjs。
+
+原则：只面向 agent；launch 从严；fail loudly；验证输出。
+桌面 app 一软件一固定端口（9300-9399 段，注册表登记）；注册表 = 内置 pattern + 用户注册。`;
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') flags.json = true;
+    else if (a === '--yes') flags.yes = true;
+    else if (a === '--target') flags.target = argv[++i];
+    else if (a === '--port') flags.port = Number(argv[++i]);
+    else if (a === '--app') flags.app = argv[++i];
+    else if (a === '-o' || a === '--out') flags.out = argv[++i];
+    else if (a === '--modifiers') flags.modifiers = argv[++i];
+    else positional.push(a);
+  }
+  return { positional, flags };
+}
+
+// 当前命令作用于谁：--port > --app > 会话（cdpa.mjs use 写入）
+// 返回 { backend: 'direct', port, app }（Electron：cdpa 自己连 CDP）或 { backend: 'web-access', proxy, app }（浏览器：经 web-access proxy）
+async function requireConn(flags) {
+  if (flags.port) return { backend: 'direct', port: Number(flags.port), app: flags.app ?? null };
+  if (flags.app) return resolveApp(flags.app);
+  const s = readSession();
+  if (s?.backend === 'web-access' && s.app) return resolveApp(s.app);
+  const port = s?.port;
+  if (!port) throw new Error('没有活动会话——先 cdpa.mjs use <app>（按名字）或 cdpa.mjs attach <端口> / cdpa.mjs launch <app>；也可用 --app <app> / --port <端口> 临时指定。');
+  return { backend: 'direct', port, app: s.app ?? null };
+}
+
+// 列出操作对象、选定一个，再以统一操作面执行 fn（调用方不关心后端）
+// direct：默认第一个 page；web-access：必须 --target 显式指定 tab（不替用户挑浏览器里的 tab）
+async function withOps(conn, flags, fn) {
+  const targets = conn.backend === 'web-access' ? await wa.listTabs({ proxy: conn.proxy }) : await listTargets(conn.port);
+  const target = pick(conn, targets, flags.target);
+  if (conn.backend === 'web-access') return fn(webAccessOps(conn, target));
+  return withTarget(target, (cdp) => fn(directOps(cdp)));
+}
+
+// direct 后端省略 --target 时用哪个：pattern 声明的 default_target（title / url / id 精确匹配）> 第一个 page。
+// 多窗口 app 在 pattern 里写 default_target，防止默认落到别的窗口；声明的 target 不在就报错，不悄悄换窗口
+function defaultRef(conn) {
+  if (conn.backend !== 'direct' || !conn.app) return null;
+  const pattern = loadPattern(conn.app);
+  const ref = pattern?.meta?.default_target;
+  return typeof ref === 'string' && ref ? ref : null;
+}
+
+function pick(conn, targets, ref) {
+  if (conn.backend === 'web-access' && !ref) {
+    throw new Error(`浏览器后端必须用 --target <id|url|title> 指定 tab（不替你挑浏览器里的 tab）。现有 ${targets.length} 个，cdpa.mjs targets --app ${conn.app} 查看。`);
+  }
+  return pickTarget(targets, ref ?? defaultRef(conn));
+}
+
+function unsupported(what) {
+  throw new Error(`浏览器后端（web-access）不支持 ${what}——web-access 的 HTTP API 不提供（见 docs/adr/0001-routing-proxy-vs-direct.md）。按键与可访问性树请走 web-access skill 自己的流程，或对桌面 app 用直连后端。`);
+}
+
+// direct 后端的操作面：同一条 CDP 连接上的原子操作
+function directOps(cdp) {
+  return {
+    eval: (expr) => evalJs(cdp, expr),
+    clickAt: async (sel) => {
+      const box = await evalJs(cdp, locateExpression(sel));
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await cdp.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+      }
+      return box;
+    },
+    clickXY: async (x, y) => {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      }
+    },
+    type: (text) => cdp.send('Input.insertText', { text }),
+    key: (desc) => cdp.send('Input.dispatchKeyEvent', desc.down)
+      .then(() => cdp.send('Input.dispatchKeyEvent', desc.up)),
+    scroll: (expr) => evalJs(cdp, expr),
+    screenshot: (file) => screenshotToFile(cdp, file),
+  };
+}
+
+// web-access 后端的操作面：全部是 proxy 的 HTTP 调用，cdpa 不持有浏览器连接
+function webAccessOps(conn, target) {
+  const t = target.id;
+  const o = { proxy: conn.proxy };
+  return {
+    eval: (expr) => wa.evalIn(t, expr, o),
+    clickAt: (sel) => {
+      if (isTextSelector(sel)) unsupported('按文本定位的真实点击（text=）');
+      return wa.clickSelectorAt(t, sel, o);
+    },
+    clickXY: (x, y) => wa.clickXY(t, x, y, o),
+    // 没有原生输入事件端点：向当前聚焦的可输入元素写值（eval + insertText）
+    type: (text) => wa.evalIn(t, typeIntoFocused(text), o),
+    key: () => unsupported('key'),
+    scroll: (_expr, arg) => (Number.isFinite(Number(arg)) && arg !== 'top' && arg !== 'bottom'
+      ? wa.scrollPage(t, { y: Number(arg) }, o)
+      : wa.scrollPage(t, { direction: arg }, o)),
+    screenshot: (file) => wa.screenshotTo(t, file, o),
+  };
+}
+
+function typeIntoFocused(text) {
+  return `(() => { const el = document.activeElement; const editable = el && (el.isContentEditable || /^(INPUT|TEXTAREA)$/.test(el.tagName)); if (!editable) throw new Error('没有聚焦的可输入元素——浏览器后端的 type 只能向当前聚焦的输入框写入；先用 eval 聚焦目标元素'); if (!document.execCommand('insertText', false, ${JSON.stringify(text)})) throw new Error('insertText 失败（元素可能只读）'); return true; })()`;
+}
+
+// doctor <app>：已注册的按名字解析（--port / --app 优先）；未注册的（探索期）退回当前会话
+async function connForDoctor(name, flags) {
+  if (flags.port) return { backend: 'direct', port: Number(flags.port), app: name };
+  if (flags.app) return resolveApp(flags.app);
+  if (allEntries().some((e) => e.name === name)) return resolveApp(name);
+  // 退回会话前先核对归属：会话属于别的 app 就拒绝（检查点语义不通用），绝不把 A 的检查点跑到 B 上
+  const session = readSession();
+  if (session?.app && session.app !== name) {
+    throw new Error(`当前会话是「${session.app}」，不是「${name}」——检查点语义不通用。请先 cdpa.mjs use ${name}（或加 --app ${name} / --port <端口>）再 doctor。`);
+  }
+  if (!session) {
+    const isBrowser = loadPattern(name)?.meta?.backend === 'web-access';
+    throw new Error(isBrowser
+      ? `没有「${name}」的连接可检查：「${name}」是浏览器型（backend: web-access），须先 cdpa.mjs register ${name}（申请一次授权并完成验证）。`
+      : `没有「${name}」的连接可检查：先 cdpa.mjs use ${name}（或 cdpa.mjs attach <端口> / cdpa.mjs launch ${name}）。`);
+  }
+  return requireConn(flags);
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  const { positional, flags } = parseArgs(rest);
+  // 强依赖 web-access：除 help / version 外，未安装就停下并请用户安装（不自动安装、不静默跳过）
+  if (!/^(help|--help|-h|version|--version)$/.test(cmd ?? 'help') && !findWebAccessDir()) {
+    console.error(`✗ ${missingWebAccessMessage()}`);
+    process.exit(2);
+  }
+
+  switch (cmd) {
+    case undefined:
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(HELP);
+      return;
+
+    case '--version':
+    case 'version':
+      console.log(`cdpa v${VERSION}`);
+      return;
+
+    case 'apps': {
+      const apps = await appsWithStatus();
+      if (flags.json) { console.log(JSON.stringify(apps, null, 2)); return; }
+      if (apps.length === 0) {
+        console.log('注册表为空（内置 pattern 迭代中，用户注册为 0）。');
+        console.log('为本机软件产出 pattern：cdpa.mjs discover <app> → 验证 → cdpa.mjs register <app>');
+        console.log('浏览器：cdpa.mjs register chrome（需要 web-access，见 docs/adr/0001）。');
+        return;
+      }
+      const mark = (s) => (s === 'online' ? '●' : '○');
+      console.log(`已注册软件（${apps.length}）：● 可连接 / ○ 未运行`);
+      for (const a of apps) {
+        const src = a.source === 'user' ? 'user' : 'builtin';
+        const verified = a.verified ? ` verified=${a.verified}` : '';
+        if (a.backend === 'web-access') {
+          console.log(`${mark(a.status)} ${a.name.padEnd(16)} 后端 web-access [${src}]${verified}  ${a.detail ?? ''}${a.browser ? `（${a.browser}）` : ''}`);
+          if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}；操作时用 --target <id|url|title> 指定 tab`);
+          else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖 web-access：先运行它的 scripts/check-deps.mjs' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
+          continue;
+        }
+        console.log(`${mark(a.status)} ${a.name.padEnd(16)} 端口 ${String(a.port).padEnd(5)} [${src}]${verified}${a.status === 'online' && a.browser ? `  ${a.browser}` : ''}`);
+        if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}（按名字）或 cdpa.mjs attach ${a.port}`);
+      }
+      return;
+    }
+
+    case 'register': {
+      const name = positional[0];
+      if (!name) throw new Error('用法：cdpa.mjs register <app> [--port <n>]（桌面 app 须先 discover 验证并把 pattern 放到 ~/.cdp-anything/patterns/；浏览器如 chrome 需要 web-access）');
+      const r = await registerApp(name, { port: flags.port ?? null });
+      if (r.backend === 'web-access') {
+        console.log(`✓ 已注册浏览器「${r.name}」（后端 web-access：${r.proxy}，${r.reused ? '复用已有连接' : '本次新授权'}；doctor ${r.report.passed}/${r.report.total} passed）`);
+        console.log(`  之后：cdpa.mjs use ${r.name}，或任意命令加 --app ${r.name}；操作时用 --target 指定 tab。`);
+        return;
+      }
+      console.log(`✓ 已注册「${r.name}」：端口 ${r.port}${r.external ? '（外部固定端口：不在 9300-9399 段内，按原样登记、不顺延）' : r.drifted && r.preferred ? `（指定端口 ${r.preferred} 被占，已顺延并回写注册表）` : r.drifted ? '（自动分配）' : ''}`);
+        console.log(r.external
+          ? `  之后：实例以端口 ${r.port} 启动后，cdpa.mjs use ${r.name}（外部固定端口不由 cdpa 分配，launch 不会改它）；cdpa.mjs apps 查看全部。`
+          : `  之后：cdpa.mjs launch ${r.name} 智能启动，或 cdpa.mjs use ${r.name}；cdpa.mjs apps 查看全部。`);
+      console.log(`  建议把端口 ${r.port} 回填到 pattern frontmatter 的 port 字段，保持两处一致。`);
+      console.log('  💡 本地探索出的 pattern 欢迎贡献到本项目（提 issue 或按 CONTRIBUTING.md 提 PR），让更多人直接用。');
+      return;
+    }
+
+    case 'unregister': {
+      unregisterApp(positional[0]);
+      console.log(`✓ 已从用户注册表移除「${positional[0]}」。`);
+      return;
+    }
+
+    case 'use': {
+      const name = positional[0];
+      if (!name) throw new Error('用法：cdpa.mjs use <app>');
+      const conn = await resolveApp(name);
+      const session = { mode: 'attach', app: name, backend: conn.backend, port: conn.port ?? null, proxy: conn.proxy ?? null, pid: null, startedAt: new Date().toISOString(), browser: conn.browser ?? '' };
+      writeSession(session);
+      console.log(conn.backend === 'web-access'
+        ? `✓ 已切到浏览器「${name}」（后端 web-access：${conn.proxy}，${conn.browser || '浏览器'} 已连接）。后续命令默认作用于它；操作时用 --target 指定 tab。`
+        : `✓ 已切到「${name}」（端口 ${conn.port}${conn.drifted ? '，非注册端口' : ''}${conn.browser ? `，${conn.browser}` : ''}）。后续命令默认作用于它。`);
+      return;
+    }
+
+    case 'attach': {
+      const port = Number(positional[0]);
+      if (!port) throw new Error('用法：cdpa.mjs attach <端口>');
+      const s = await attach(port, { appName: flags.app ?? null });
+      console.log(`✓ 已连接端口 ${port}（${s.browser || '未知内核'}）${s.app ? `，app=${s.app}` : ''}`);
+      return;
+    }
+
+    case 'launch': {
+      const name = positional[0];
+      const pattern = loadPattern(name);
+      if (!pattern) throw new Error(`找不到 pattern「${name}」——patterns/ 里没有 app_${name}.md（本地 ~/.cdp-anything/patterns/ 优先）。`);
+      const s = await launch(pattern, { yes: flags.yes });
+      if (s.reused) {
+        console.log(`✓ 「${s.app}」已在运行（端口 ${s.port}），已直接连接——无需重启。`);
+        return;
+      }
+      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
+      return;
+    }
+
+    case 'stop': {
+      const s = readSession();
+      if (!s) { console.log('没有活动会话。'); return; }
+      if (positional[0] && s.app && positional[0] !== s.app) throw new Error(`当前会话是「${s.app}」，不是「${positional[0]}」。`);
+      const r = await stop(s);
+      console.log(r.stopped
+        ? `✓ 已结束调试实例${r.relaunched ? '并恢复正常启动' : ''}，会话已清。`
+        : `✓ ${r.note ?? '会话已清。'}`);
+      return;
+    }
+
+    case 'session': {
+      const s = readSession();
+      console.log(s ? JSON.stringify(s, null, 2) : '没有活动会话。');
+      return;
+    }
+
+    case 'targets': {
+      const conn = await requireConn(flags);
+      const all = conn.backend === 'web-access' ? await wa.listTabs({ proxy: conn.proxy }) : await listTargets(conn.port);
+      // 给了 --target 就只看那一个：匹配规则与操作命令一致（id / 完整 url / 完整标题），可用来确认某个 tab 在不在
+      const targets = flags.target ? [pickTarget(all, flags.target)] : all;
+      if (flags.json) { console.log(JSON.stringify(targets, null, 2)); return; }
+      const pages = targets.filter((t) => t.type === 'page');
+      const def = defaultRef(conn);
+      // 列表命令不因为默认 target 不在而失败（窗口可能被关了），只是不打 ★ 并说明
+      const star = def ? targets.find((t) => t.id === def || t.url === def || t.title === def) : pages[0];
+      console.log(flags.target ? `targets（--target ${flags.target} 命中 ${targets.length} 个）：` : `targets（${targets.length}，其中 page ${pages.length}）：`);
+      for (const t of targets) {
+        const mark = conn.backend === 'web-access' ? '·' : (t.type === 'page' && star === t ? '★' : (t.type === 'page' ? '·' : ' '));
+        console.log(`${mark} [${t.type}] ${t.title || '(无标题)'}  id=${t.id}`);
+        console.log(`    ${t.url}`);
+      }
+      if (conn.backend === 'web-access' && !flags.target) console.log('（浏览器后端没有默认 tab：操作都要 --target <id|url|title> 指定；加 --target 可只看指定的那个）');
+      if (conn.backend !== 'web-access' && !flags.target && def) {
+        console.log(star
+          ? `（★ = 默认 target，来自 pattern 的 default_target「${def}」；省略 --target 的命令都作用于它）`
+          : `（pattern 声明的默认 target「${def}」不在列表里：该窗口可能已关闭；省略 --target 的操作命令会报错，不会落到别的窗口）`);
+      }
+      return;
+    }
+
+    case 'eval': {
+      const conn = await requireConn(flags);
+      const out = await withOps(conn, flags, (o) => o.eval(positional.join(' ')));
+      console.log(flags.json || typeof out !== 'string' ? JSON.stringify(out, null, 2) : out);
+      return;
+    }
+
+    case 'click': {
+      const conn = await requireConn(flags);
+      const sel = positional[0];
+      if (!sel) throw new Error('用法：cdpa.mjs click <selector|text=文本>');
+      if (isTextSelector(sel)) {
+        const hit = await withOps(conn, flags, (o) => o.eval(jsClickByText(sel)));
+        console.log(`✓ 已点击文本「${textOf(sel)}」（命中 ${hit.matches} 个，取第一个可见的；${hit.tag}）`);
+      } else {
+        const value = await withOps(conn, flags, (o) => o.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error(${JSON.stringify(`选择器未命中: ${sel}`)}); el.click(); return true; })()`));
+        console.log(value === true ? `✓ 已点击 ${sel}` : JSON.stringify(value));
+      }
+      return;
+    }
+
+    case 'clickAt': {
+      const conn = await requireConn(flags);
+      const sel = positional[0];
+      if (!sel) throw new Error('用法：cdpa.mjs clickAt <selector|text=文本>');
+      const box = await withOps(conn, flags, (o) => o.clickAt(sel));
+      console.log(isTextSelector(sel)
+        ? `✓ 已真实点击文本「${textOf(sel)}」（命中 ${box.matches} 个，取第一个可见的；${box.tag}）`
+        : `✓ 已真实点击 ${sel}`);
+      return;
+    }
+
+    case 'clickXY': {
+      const conn = await requireConn(flags);
+      const [x, y] = positional.map(Number);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('用法：cdpa.mjs clickXY <x> <y>');
+      await withOps(conn, flags, (o) => o.clickXY(x, y));
+      console.log(`✓ 已在 (${x}, ${y}) 真实点击`);
+      return;
+    }
+
+    case 'type': {
+      const conn = await requireConn(flags);
+      const text = positional.join(' ');
+      await withOps(conn, flags, (o) => o.type(text));
+      console.log(`✓ 已输入 ${text.length} 字符`);
+      return;
+    }
+
+    case 'key': {
+      const conn = await requireConn(flags);
+      const key = positional[0];
+      if (!key) throw new Error('用法：cdpa.mjs key <key> [--modifiers ctrl,shift]');
+      if (conn.backend === 'web-access') unsupported('key');
+      const mods = parseModifiers(flags.modifiers ?? '');
+      const desc = describeKey(key, mods.mask);
+      await withOps(conn, flags, (o) => o.key(desc));
+      console.log(`✓ 已按键 ${key}${mods.labels.length ? `（${mods.labels.join('+')}）` : ''}`);
+      return;
+    }
+
+    case 'scroll': {
+      const conn = await requireConn(flags);
+      const arg = positional[0] ?? '300';
+      const expr = arg === 'top' ? 'window.scrollTo(0,0)'
+        : arg === 'bottom' ? 'window.scrollTo(0, document.body.scrollHeight)'
+        : `window.scrollBy(0, ${Number(arg) || 300})`;
+      await withOps(conn, flags, (o) => o.scroll(expr, arg));
+      console.log(`✓ 已滚动 ${arg}`);
+      return;
+    }
+
+    case 'screenshot': {
+      const conn = await requireConn(flags);
+      const out = flags.out ?? `/tmp/cdpa-shot-${Date.now()}.png`;
+      await withOps(conn, flags, (o) => o.screenshot(out));
+      console.log(`✓ 截图已存：${out}`);
+      return;
+    }
+
+    case 'ax': {
+      const conn = await requireConn(flags);
+      if (conn.backend === 'web-access') unsupported('ax');
+      const targets = await listTargets(conn.port);
+      await withTarget(pick(conn, targets, flags.target), async (cdp) => {
+        const tree = await cdp.send('Accessibility.getFullAXTree', {});
+        if (flags.json) { console.log(JSON.stringify(tree.nodes ?? [], null, 2)); return; }
+        for (const n of (tree.nodes ?? []).slice(0, 200)) {
+          const name = n.name?.value ? ` "${n.name.value}"` : '';
+          console.log(`${'  '.repeat(Math.min(n.depth ?? 0, 6))}[${n.role?.value}]${name}`);
+        }
+        if ((tree.nodes ?? []).length > 200) console.log(`…（共 ${tree.nodes.length} 节点，截断显示）`);
+      });
+      return;
+    }
+
+    case 'frames': {
+      const conn = await requireConn(flags);
+      if (conn.backend === 'web-access') {
+        const tabs = await wa.listTabs({ proxy: conn.proxy });
+        const target = pick(conn, tabs, flags.target);
+        const list = await wa.listFrames(target.id, { proxy: conn.proxy });
+        if (flags.json) { console.log(JSON.stringify(list, null, 2)); return; }
+        const items = Array.isArray(list) ? list : [];
+        console.log(`frames（${items.length}，主文档里的直接 iframe）：`);
+        for (const f of items) {
+          console.log(`  [${f.index}] frameId=${f.frameId ?? '-'} crossProcess=${f.crossProcess ?? false} id=${f.id ?? '-'} name=${f.name ?? '-'}`);
+          console.log(`    ${f.url ?? ''}`);
+        }
+        return;
+      }
+      const targets = await listTargets(conn.port);
+      await withTarget(pick(conn, targets, flags.target), async (cdp) => {
+        const tree = await cdp.send('Page.getFrameTree', {});
+        const walk = (f, depth = 0) => {
+          console.log(`${'  '.repeat(depth)}frameId=${f.frame.id} url=${f.frame.url ?? ''}`);
+          (f.childFrames ?? []).forEach((c) => walk(c, depth + 1));
+        };
+        walk(tree.frameTree);
+      });
+      return;
+    }
+
+    case 'pattern': {
+      const sub = positional[0];
+      if (sub === 'list') {
+        const all = listPatterns();
+        if (all.length === 0) { console.log('还没有任何 pattern（patterns/ 为空）——按 DISCOVER.md 产出第一个吧。'); return; }
+        for (const p of all) console.log(`${p.name.padEnd(16)} [${p.source}] port=${p.port ?? '-'} verified=${p.verified ?? '-'}`);
+        return;
+      }
+      if (sub === 'show') {
+        const p = loadPattern(positional[1]);
+        if (!p) throw new Error(`找不到 pattern「${positional[1]}」。`);
+        console.log(`来源：${p.source}（${p.file}）\n`);
+        console.log(p.body);
+        return;
+      }
+      throw new Error('用法：cdpa.mjs pattern list | cdpa.mjs pattern show <app>');
+    }
+
+    case 'doctor': {
+      const name = positional[0];
+      if (!name) throw new Error('用法：cdpa.mjs doctor <app> [--json] [--target <ref>]');
+      const pattern = loadPattern(name);
+      if (!pattern) throw new Error(`找不到 pattern「${name}」。`);
+      const conn = await connForDoctor(name, flags);
+      const report = await runDoctor(pattern, { targetRef: flags.target, jsonOut: flags.json, conn });
+      // 不信 exit 0 的另一面：失败必须体现在退出码上（--json 也一样）
+      if (!report.allGreen) process.exitCode = 1;
+      else if (!flags.json && pattern.source === 'local') console.log('\n💡 若你修复/增强了这份本地 pattern（选择器更新、新语义操作），欢迎贡献到本项目：提 issue 或按 CONTRIBUTING.md 提 PR。');
+      return;
+    }
+
+    case 'discover': {
+      const r = await runDiscover(positional[0]);
+      console.log(`✓ 草稿已生成：${r.draft}（采集 ${r.targets} 个 target）`);
+      console.log('\n下一步（按 DISCOVER.md 完成 pattern 后）：');
+      console.log(`  1. 把写好的 pattern 放到 ~/.cdp-anything/patterns/app_${positional[0]}.md`);
+      console.log(`  2. cdpa.mjs attach/launch 后 cdpa.mjs doctor ${positional[0]}，全绿后 cdpa.mjs register ${positional[0]}`);
+      console.log('  3. 💡 探索出的新 pattern 或对已有 pattern 的增强，欢迎贡献：提 issue（app wishlist）或按 CONTRIBUTING.md 提 PR');
+      return;
+    }
+
+    default:
+      throw new Error(`未知命令「${cmd}」。\n${HELP}`);
+  }
+}
+
+main().catch((e) => {
+  console.error(`✗ ${e.message}`);
+  process.exit(1);
+});

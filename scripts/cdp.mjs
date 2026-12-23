@@ -87,13 +87,13 @@ export async function withTarget(target, fn) {
 export function pickTarget(targets, ref) {
   if (!ref) {
     const pages = targets.filter((t) => t.type === 'page');
-    if (pages.length === 0) throw new Error('没有 type=page 的 target；用 cdpa targets 查看');
+    if (pages.length === 0) throw new Error('没有 type=page 的 target；用 cdpa.mjs targets 查看');
     return pages[0];
   }
   const hit = targets.find(
     (t) => t.id === ref || (t.url && t.url === ref) || (t.title && t.title === ref),
   );
-  if (!hit) throw new Error(`找不到 target：${ref}（用 cdpa targets 查看全部）`);
+  if (!hit) throw new Error(`找不到 target：${ref}（用 cdpa.mjs targets 查看全部）`);
   return hit;
 }
 

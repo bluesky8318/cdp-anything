@@ -3,19 +3,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BUILTIN_DIR } from '../../src/pattern.mjs';
+import { BUILTIN_DIR } from '../../scripts/pattern.mjs';
 
 const registry = JSON.parse(fs.readFileSync(path.join(BUILTIN_DIR, 'registry.json'), 'utf8'));
 const patternFiles = fs.readdirSync(BUILTIN_DIR).filter((f) => /^app_.+\.md$/.test(f));
 
-test('registry：端口全局唯一', () => {
-  const ports = registry.clis.map((c) => c.port);
+test('registry：端口全局唯一（浏览器型条目无端口，不参与）', () => {
+  const ports = registry.clis.filter((c) => c.port != null).map((c) => c.port);
   assert.equal(new Set(ports).size, ports.length, `端口重复：${ports.join(', ')}`);
 });
 
-test('registry：端口都在 9300-9399 段', () => {
-  for (const c of registry.clis) {
+// 两类端口：cdpa 分配的 9300-9399 段内端口；external: true = app 自己固定开的调试口（主进程写死 --remote-debugging-port），按实际值登记且必须 attach_only
+test('registry：端口在 9300-9399 段内；external 条目必须在段外、端口合法且 attach_only', () => {
+  for (const c of registry.clis.filter((c) => c.port != null)) {
+    if (c.external === true) {
+      assert.ok(Number.isInteger(c.port) && c.port >= 1 && c.port <= 65535, `${c.name} 的外部端口 ${c.port} 不合法`);
+      assert.ok(c.port < 9300 || c.port > 9399, `${c.name} 标了 external 但端口 ${c.port} 在段内——段内端口不该标 external`);
+      assert.equal(c.attach_only, true, `${c.name} 自己开调试口，必须 attach_only: true（cdpa 不替它加参数重启）`);
+      continue;
+    }
     assert.ok(c.port >= 9300 && c.port <= 9399, `${c.name} 的端口 ${c.port} 不在 9300-9399`);
+  }
+});
+
+test('registry：浏览器型条目（backend: web-access）不设端口、必须 attach_only', () => {
+  for (const c of registry.clis.filter((c) => c.backend === 'web-access')) {
+    assert.equal(c.port, undefined, `${c.name} 是浏览器型，不应有固定端口`);
+    assert.equal(c.attach_only, true, `${c.name} 浏览器型必须 attach_only: true`);
   }
 });
 

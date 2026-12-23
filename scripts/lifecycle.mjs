@@ -1,14 +1,14 @@
 // lifecycle.mjs — 会话生命周期：attach（连接既有实例）/ launch（冷启动注入）/ stop（还原）
-// 会话状态存 ~/.cdpa/session.json，单会话模型（M0）；浏览器类 pattern（attach_only）永不 launch
+// 会话状态存 ~/.cdp-anything/session.json，单会话模型（M0）；浏览器类 pattern（attach_only）永不 launch
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { probeVersion } from './cdp.mjs';
 import { resolveBinary } from './pattern.mjs';
 import { isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
+import { SESSION_FILE } from './paths.mjs';
 
-export const SESSION_FILE = path.join(os.homedir(), '.cdpa', 'session.json');
+export { SESSION_FILE };
 
 export function readSession() {
   try { return JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8')); } catch { return null; }
@@ -60,7 +60,7 @@ export function findRunningInstances(binaryPath) {
 // ③ 注册端口被别的进程占 → 范围内顺延下一个可用端口，并回写用户注册表（一 app 一端口的稳定性靠回写维持）
 export async function launch(pattern, { yes = false, confirmFn = defaultConfirm } = {}) {
   if (pattern.meta.attach_only === true) {
-    throw new Error(`「${pattern.name}」是 attach-only（浏览器类，pattern 已标注）——cdpa 永不 launch，请用 cdpa attach <端口> 连接已开调试端口的实例。`);
+    throw new Error(`「${pattern.name}」是 attach-only（浏览器类，pattern 已标注）——cdpa 永不 launch。浏览器：cdpa.mjs register <app>（经 web-access 申请授权）后 cdpa.mjs use <app>；其他 attach_only 软件用 cdpa.mjs attach <端口> --app <app>。`);
   }
   const preferred = Number(pattern.meta.port);
   const binary = resolveBinary(pattern.meta);

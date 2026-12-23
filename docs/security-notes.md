@@ -15,7 +15,13 @@ CDP 端口（`--remote-debugging-port`）开启期间，**本机任意进程**�
 
 ## Chrome 的特殊限制
 
-Chrome 新版对「默认用户数据目录 + 远程调试端口」组合施加了安全限制（这也是浏览器通道要求专用启动方式/数据目录的原因）。具体版本与行为**以 Chrome 官方文档为准**，本仓库不预设结论；逐版本核实后记录在对应 pattern 与此处。
+已核实（2026-12-22，来源：Chrome 官方博客 [remote-debugging-port](https://developer.chrome.com/blog/remote-debugging-port) 与 [chrome-devtools-mcp-debug-your-browser-session](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session)）：
+
+- Chrome 136 起，`--remote-debugging-port` / `--remote-debugging-pipe` 对**默认数据目录**不再生效，必须搭配 `--user-data-dir`——带登录态的日常浏览器无法靠「重启注入」拿到调试口。
+- Chrome 144 起改为 `chrome://inspect/#remote-debugging` 开关 + 授权弹窗；弹窗按**连接**触发：每条新的浏览器级 WebSocket 弹一次，同一条连接上可服务任意多 tab 与命令（社区逐项实测：[trycua/cua#5115](https://github.com/trycua/cua/pull/5115)）。该模式下不提供 `/json/*`。
+- 因此 cdpa 的浏览器后端（`backend: web-access`）不直连浏览器，只复用 web-access proxy 已获授权的那一条长连接；逐命令直连会让用户每条命令被弹一次窗，也绕开了「一次授权」的设计意图。
+
+选型与依赖边界见 [ADR-0001](adr/0001-routing-proxy-vs-direct.md)。
 
 ## 加固路线（v2 评估）
 

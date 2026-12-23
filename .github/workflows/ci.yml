@@ -12,7 +12,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: runtime 单测 + pattern 格式校验（真机 doctor 进不了 CI）
-        run: npm test
-      - name: registry 一致性（端口唯一、条目与文件对应）
-        run: node tests/patterns/registry.test.mjs
+      - name: 单测 + pattern 格式校验（仓库是纯 skill，无 package.json；真机 doctor 进不了 CI）
+        run: node --test tests/runtime/ tests/patterns/

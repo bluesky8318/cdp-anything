@@ -1,6 +1,6 @@
 # DISCOVER.md — 为任意新软件产出 pattern 的方法论
 
-> 本仓库的灵魂文档：一套把「任意 Chromium 内核软件」接入 CDP-Anything 的标准作业程序。skills/cdp-anything/references/discover-checklist.md 是它的 agent 执行清单版；`templates/pattern.template.md` 是产物骨架。
+> 本仓库的灵魂文档：一套把「任意 Chromium 内核软件」接入 CDP-Anything 的标准作业程序。references/discover-checklist.md 是它的 agent 执行清单版；`templates/pattern.template.md` 是产物骨架。
 
 ## 总则
 
@@ -28,7 +28,7 @@
 
 - `GET /json/list` 列出全部 target；逐个记录 title / url / type
 - 截图比对认出主窗口；webview、弹窗、devtools 等辅助 target 各自标注识别方式
-- 写成 frontmatter `targets_topology`（多行）
+- 写成 frontmatter `targets_topology`（多行）；多窗口 app 再把主窗口的 title 写进 `default_target`，省略 `--target` 的命令才不会落到别的窗口
 
 ### 阶段 4 · 探查
 
@@ -45,13 +45,13 @@
 ### 阶段 6 · 固化
 
 - 把「后续操作的前提」写成 check 检查点块（\`\`\`check 围栏：eval 表达式 + 期望值），如主窗口存活、核心容器存在
-- frontmatter 填全：binary、port、verified_app_version、targets_topology
+- frontmatter 填全：binary、port、verified_app_version、targets_topology（多窗口加 default_target）
 
 ### 阶段 7 · 验收
 
-- `cdpa doctor <app>` 全绿（n/n passed）
+- `cdpa.mjs doctor <app>` 全绿（n/n passed）
 - ≥3 个语义操作端到端走通（launch 的 app 需验证 stop 后恢复正常启动、无残留调试端口）
-- 注册进本机注册表：pattern 放 `~/.cdpa/patterns/` → `cdpa register <app>`（格式校验 + doctor 全绿才放行，自动分配 9300-9399 段固定端口）
+- 注册进本机注册表：pattern 放 `~/.cdp-anything/patterns/` → `cdpa.mjs register <app>`（格式校验 + doctor 全绿才放行，自动分配 9300-9399 段固定端口）
 - 💡 **贡献**：探索出的新 pattern 或对已有 pattern 的增强，欢迎提 issue（app wishlist）或按 CONTRIBUTING.md 提 PR——本机经验开源化，是本项目迭代的唯一方式
 
 ## 各平台启动参数速查（通用机制，逐 app 有效性见各自 pattern）

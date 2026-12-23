@@ -2,8 +2,8 @@
 
 ## 典型路径：本地探索 → 注册 → 贡献
 
-1. 按 DISCOVER.md 在本机探索某软件 → pattern 放 `~/.cdpa/patterns/app_<app>.md`
-2. `cdpa register <app>`（自动分配固定端口）→ 日常 `cdpa apps` / `cdpa launch <app>` 使用
+1. 按 DISCOVER.md 在本机探索某软件 → pattern 放 `~/.cdp-anything/patterns/app_<app>.md`
+2. `cdpa.mjs register <app>`（自动分配固定端口）→ 日常 `cdpa.mjs apps` / `cdpa.mjs launch <app>` 使用
 3. 用得顺、或修复了选择器漂移 → 把 pattern（含 registry 条目）PR 上来，让所有人受益
 
 ## 贡献 pattern（最常见）
@@ -11,7 +11,7 @@
 1. 先读 [DISCOVER.md](DISCOVER.md)（方法论）与 [docs/pattern-spec.md](docs/pattern-spec.md)（文件规范），用 `templates/pattern.template.md` 起步
 2. 按 app 型命名：`patterns/app_<app>.md`；站点经验：`patterns/site_<domain>.md`
 3. 在 `patterns/registry.json` 登记（app 名、端口、verified 版本、维护者）——端口不得与已有条目冲突
-4. **PR 必须附**：本地 `cdpa doctor <app>` 全绿输出 + app 版本号。真机验证进不了 CI，你的真机证据就是质量锚点
+4. **PR 必须附**：本地 `cdpa.mjs doctor <app>` 全绿输出 + app 版本号。真机验证进不了 CI，你的真机证据就是质量锚点
 5. 脱敏清单：不出现个人用户名/家目录/账号；binary 路径写平台惯例候选数组（darwin/linux/windows 分列）；语义操作里的选择器是 UI 结构事实，可写
 
 ## 收录边界
@@ -21,11 +21,11 @@
 
 ## 贡献 runtime / skill / 文档
 
-- 零运行时依赖（Node 22+ 标准库 only）；`npm test` 全绿；涉及真实 app 的验证连真机，缺失即失败
+- 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test tests/runtime/ tests/patterns/` 全绿；涉及真实 app 的验证连真机，缺失即失败；web-access 是强依赖，涉及它的行为改动要有测试
 - 提交信息：英文 conventional commits
 
 ## 报告问题
 
 - 想要某 app 的 pattern → Issue 模板「app wishlist」
-- cdpa/pattern 缺陷 → 附 `cdpa doctor` 输出与环境信息（OS、app 版本、Node 版本）
+- cdpa/pattern 缺陷 → 附 `cdpa.mjs doctor` 输出与环境信息（OS、app 版本、Node 版本）
 - 安全问题 → 走 [SECURITY.md](SECURITY.md) 的私下渠道

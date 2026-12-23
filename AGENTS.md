@@ -4,29 +4,30 @@
 
 ## 项目一句话
 
-`cdpa` 轻运行时 + pattern 经验文件，让 agent 经 CDP 操作一切 Chromium 内核软件（Electron 桌面 app + 浏览器）。三件套分工：CLI 执行、skill 指挥、pattern 记事。
+仓库根目录就是一个 skill：`scripts/`（命令入口与运行时）+ `SKILL.md`（指挥）+ `patterns/`（经验文件），让 agent 经 CDP 操作一切 Chromium 内核软件（Electron 桌面 app + 浏览器）。只面向 agent，没有 npm 包与全局命令；强依赖 web-access skill。
 
 ## 铁律（non-negotiable）
 
-1. **零运行时依赖**：runtime 只用 Node 22+ 标准库（原生 WebSocket / fetch / node:test）。不引入任何 dependencies——需要的能力自己写，写不动再讨论。
+1. **零运行时依赖**：runtime 只用 Node 22+ 标准库（原生 WebSocket / fetch / node:test / node:http）。不引入任何 npm 依赖，也没有 package.json——需要的能力自己写，写不动再讨论。**web-access 是强依赖**（另一个 skill，非 npm 包）：只允许 `scripts/webaccess.mjs` 一个文件知道它的 HTTP API，其它模块不得直接调用；未安装时所有命令（除 help / version）与 `scripts/check-deps.mjs` 一律 exit 2 并打印安装指引，不自动安装、不静默跳过。
 2. **真实软件是硬依赖**：涉及真实 app 的验证必须连真机，缺失即失败（fail loudly），不做静默降级、不 mock 结果冒充验证。
 3. **不信 exit 0**：每个语义操作必须带可程序化判断的成功标准；doctor 输出 n/n passed。
 4. **pattern 只写验证过的事实**：没真机验证的内容不进 patterns/；每条语义操作带发现日期与 app 版本。
 5. **launch 从严**：`launch` 会完全退出正在用的 app 再注入调试参数重启——实现上必须在执行前明确输出将受影响的应用并等待确认（`--yes` 跳过仅限 CI/脚本场景）。浏览器（`attach_only: true` 的 pattern）永不 launch。
 6. **中文**：文档、注释、提交说明外的交互一律中文；commit message 用英文 conventional commits（`feat:` `fix:` `docs:` `chore:` `test:`）。
+7. **只面向 agent**：仓库根目录就是 skill（照 web-access 形态），不提供 npm 包与全局命令；入口是 `node <skill>/scripts/cdpa.mjs <命令>`，文档与脚本提示里写作 `cdpa.mjs <命令>`。
 
 ## 结构速览
 
-- `src/` —— runtime，刻意扁平：cli / cdp / lifecycle / pattern / doctor / discover，一模块一文件
+- `scripts/` —— runtime，刻意扁平：cdpa（入口）/ check-deps / cdp / lifecycle / registry / resolve / pattern / doctor / discover / validate / paths / webaccess / browser / keys / selectors / version，一模块一文件；webaccess 是唯一知道 web-access HTTP API 的文件；resolve 做名称路由（名字 → direct 端口 / web-access proxy）；paths 是配置目录（~/.cdp-anything）、version 是版本号的唯一出处
 - `patterns/` —— 全扁平、文件名前缀分型：`app_<app>.md` / `site_<domain>.md`，前缀即型别单一真源；`registry.json` 登记 app、端口、verified 版本（CI 校验端口不重）
-- `skills/cdp-anything/` —— agent 入口（SKILL.md + references/ 五文件 + scripts/check-deps.mjs）；pattern 不复制进 skill
+- `SKILL.md` + `references/` —— agent 入口与按需加载的参考（cdp-ops / lifecycle / pattern-discipline / discover-checklist / troubleshooting）；仓库根目录就是 skill，不发 npm、没有全局命令；pattern 不复制进说明
 - `templates/pattern.template.md` —— 新 pattern 骨架
 - `tests/` —— runtime 单测（node:test）+ pattern 格式校验（CI 可跑）；真机 doctor 进不了 CI，靠贡献者附输出
-- `docs/` —— pattern-spec、security-notes
+- `docs/` —— pattern-spec、security-notes、adr/（架构决策记录，提议→拍板→已采纳）
 
 ## 工作约定
 
-- 开发：`npm link` 后改完即生效；测试 `npm test`；pattern 格式校验在 `tests/patterns/`。
-- 提交：英文 conventional commits；发版 tag 驱动（bump version → `chore(release): vX.Y.Z` → tag → Actions publish）。
-- pattern PR：必须附本地 `cdpa doctor <app>` 全绿输出 + app 版本号；不出现个人用户名/家目录/账号（binary 路径写平台惯例候选数组，darwin/linux/windows 分列）。
+- 开发：改完即生效（入口 `node scripts/cdpa.mjs <命令>`）；测试 `node --test tests/runtime/ tests/patterns/`；pattern 格式校验在 `tests/patterns/`。
+- 提交：英文 conventional commits。版本号只改 `scripts/version.mjs` 与 `SKILL.md` 的 metadata.version（两处一致），提交信息 `chore(release): vX.Y.Z`；不发 npm。
+- pattern PR：必须附本地 `cdpa.mjs doctor <app>` 全绿输出 + app 版本号；不出现个人用户名/家目录/账号（binary 路径写平台惯例候选数组，darwin/linux/windows 分列）。
 - 闭源商业 app 的 pattern：README 与 SECURITY 声明适用（仅供自动化自己的设备与账号），敏感 app 默认只读操作。

@@ -1,10 +1,10 @@
 // discover.mjs — 阶段 3/4 骨架采集：targets 拓扑 + 截图 + DOM 概要 → pattern 草稿
-// 产物写到 ~/.cdpa/discover/<app>/，人工（或 agent）在此基础上按 DISCOVER.md 完成 pattern
+// 产物写到 ~/.cdp-anything/discover/<app>/，人工（或 agent）在此基础上按 DISCOVER.md 完成 pattern
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { readSession } from './lifecycle.mjs';
 import { listTargets, withTarget, evalJs, screenshotToFile } from './cdp.mjs';
+import { DISCOVER_DIR } from './paths.mjs';
 
 // 递归穿透 shadow DOM 的容器概要（深度受限，输出 tag#id.class 摘要行）
 const DOM_PROBE_FN = `(function probe(el, depth, out) {
@@ -20,8 +20,8 @@ const DOM_PROBE_FN = `(function probe(el, depth, out) {
 
 export async function runDiscover(appName, { outDir = null } = {}) {
   const session = readSession();
-  if (!session) throw new Error('没有活动会话——先 cdpa attach <端口> 或 cdpa launch <app>，再 discover。');
-  const dir = outDir ?? path.join(os.homedir(), '.cdpa', 'discover', appName);
+  if (!session) throw new Error('没有活动会话——先 cdpa.mjs attach <端口> 或 cdpa.mjs launch <app>，再 discover。');
+  const dir = outDir ?? path.join(DISCOVER_DIR, appName);
   fs.mkdirSync(dir, { recursive: true });
 
   const targets = await listTargets(session.port);
