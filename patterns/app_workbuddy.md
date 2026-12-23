@@ -14,7 +14,7 @@ targets_topology: |
 
 ## 平台特征
 
-- **现状（2026-12-23）: 国内版 5.14.0 起开不了调试口。** 5.13.2 可以用启动参数 `--remote-debugging-port=9334`；5.14.0（构建 05a94a38，2026-12-22）在打包版启动时把命令行上的 remote-debugging-port / remote-allow-origins / inspect 等开关全部剥掉，启动日志里不留任何提示；厂商自己的环境变量 WORKBUDDY_REMOTE_DEBUGGING_PORT 也只在开发模式生效。结果是 `cdpa.mjs launch workbuddy` 在 5.14.0 上必然失败（20 秒后报端口没就绪）。本文件下面的语义操作全部是在 5.13.2 上验证的，升级后的版本要重新验证；拿到可用的启动方式前，这个 pattern 只能当资料。
+- **现状（2026-12-23）: 国内版 5.14.0 起开不了调试口。** 5.13.2 可以用启动参数 `--remote-debugging-port=9334`；5.14.0（构建 05a94a38，2026-12-22）在打包版启动时把命令行上的 remote-debugging-port / remote-allow-origins / inspect 等开关全部剥掉，启动日志里不留任何提示；厂商自己的环境变量 WORKBUDDY_REMOTE_DEBUGGING_PORT 也只在开发模式生效。旁路也实测排除（2026-12-23 @ 5.14.0）：`NODE_ENV=development` 能开出调试口，但 app 变成未登录的登录页（没有会话侧栏），右上角还多一块开发态性能浮层；性能剖析开关 `WORKBUDDY_PERF_PROFILING=1`（asar 里的条件是「非打包运行且开启性能剖析」）不开调试口，叠加 `WORKBUDDY_IS_PACKAGED=false` 还会拉起厂商内网 devtool 的引导（日志每 3 秒一条 `[WbDevtool] bootstrap fetch/verify failed`）。结果是 `cdpa.mjs launch workbuddy` 在 5.14.0 上必然失败（20 秒后报端口没就绪）。本文件下面的语义操作全部是在 5.13.2 上验证的，升级后的版本要重新验证；拿到可用的启动方式前，这个 pattern 只能当资料。
 - 启动方式（5.13.2 验证）：`cdpa.mjs launch workbuddy`——对「正常运行、没开调试口」的实例，launch 先用 Apple Event（`osascript … to quit`）请它自己退出，再带参数冷启动，实测全程约 2 秒。WorkBuddy 不响应 SIGTERM / SIGINT（退出钩子跑完、窗口关了，进程留在后台），所以 stop 也是走 CDP Browser.close → Apple Event → 才轮到 SIGTERM。在 Electron 类 agent 的内嵌终端里手动 `open` 启动要先 `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS`。
 - 它会自动升级：启动时自己拉起 BundleMigration 安装器换包并重启（2026-12-23 20:53 实测从 5.13.2 升到 5.14.0）。每次真机验证前先核对版本（launch 与 doctor 都会把已安装版本和本文件的 verified_app_version 比对并提示）。
 - 调试口：注册端口 9334；/json/version 的 Browser 为 Chrome/138.0.7204.251（Electron 37.10.3）。
@@ -130,7 +130,7 @@ expect: true
 
 ## 已知陷阱
 
-- **5.14.0 起命令行调试开关被厂商剥离**（见平台特征现状）。没有用户可见的开关；asar 里只有走内网身份的厂商自用 devtool。（发现：2026-12-23 @ WorkBuddy 5.14.0）
+- **5.14.0 起命令行调试开关被厂商剥离**（见平台特征现状）。没有用户可见的开关；asar 里只有走内网身份的厂商自用 devtool；开发模式与环境变量旁路也实测排除（见平台特征现状），不要再去试。（发现：2026-12-23 @ WorkBuddy 5.14.0）
 - 它会在启动时自动升级：一次 stop → launch 的几十秒里就从 5.13.2 换成了 5.14.0，紧接着的 launch 起的是旧 build、带调试口；安装器换包重启后的实例才没有端口——验证中途版本可能变，以 Info.plist 为准。（发现：2026-12-23 @ WorkBuddy 5.13.2 → 5.14.0）
 - 不响应 SIGTERM / SIGINT：只发信号会留下「窗口关了、进程还在」的实例，下一个带参数的实例输掉单实例锁竞争后静默退出。（发现：2026-12-23 @ WorkBuddy 5.13.2）
 - 设置窗口与主窗口同名（都叫 WorkBuddy），且打开后排在 targets 列表第一位：省略 --target 且 default_target 解析失败时会落到设置窗口；按 title 找报歧义是预期行为，不是故障。（发现：2026-12-23 @ WorkBuddy 5.13.2）
