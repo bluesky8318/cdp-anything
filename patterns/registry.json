@@ -10,6 +10,14 @@
       "attach_only": true,
       "verified_app_version": "159.0.8154.113",
       "updated": "2026-12-23"
+    },
+    {
+      "name": "xiaodouya",
+      "port": 9223,
+      "attach_only": true,
+      "external": true,
+      "verified_app_version": "4.2.47",
+      "updated": "2026-12-23"
     }
   ]
 }
