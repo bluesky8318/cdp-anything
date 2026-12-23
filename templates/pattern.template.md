@@ -6,7 +6,7 @@ binary:
   win: ['C:/Program Files/<App>/<App>.exe']
 port: 0                  # registry.json 分配后填入；app 自带调试口的填它自己开的端口（段外端口按原样登记，不顺延）
 attach_only: false       # 浏览器类与自带调试口的 app 必为 true（cdpa.mjs launch 将拒绝）
-default_target: <title>  # 可选：多窗口 app 写明省略 --target 时默认落在哪个窗口（title / url 精确匹配）
+default_target: <title>  # 可选：多窗口 app 写明省略 --target 时默认落在哪个窗口（title / url / id，匹配规则同 --target；title 会重名时写 url 片段）
 verified_app_version: <doctor 全绿时的 app 版本>
 updated: <YYYY-MM-DD>
 targets_topology: |

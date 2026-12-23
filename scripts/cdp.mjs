@@ -83,20 +83,42 @@ export async function withTarget(target, fn) {
   }
 }
 
-// 便捷：按 id/url/title 从 targets 里挑主操作对象
+// 便捷：按 id/url/title 从 targets 里挑主操作对象。
+// 规则：① 精确匹配（id / 完整 url / 完整 title）恰好 1 个 → 用它；
+// ② 精确匹配到多个 → 歧义，报错并列出候选（同一 title 可能被多个 target 共用，
+//    例如小米云服务的「云相册」与「设置」两个 webview 都叫 Xiaomi Cloud）；
+// ③ 没有精确匹配 → 按 url / title 的「包含」匹配，恰好 1 个才用，多个同样报歧义；
+// ④ 都没有 → 找不到。
+// 想避开 title 歧义：--target 给 url 片段（如 entries/gallery.html）或 target id。
 export function pickTarget(targets, ref) {
   if (!ref) {
     const pages = targets.filter((t) => t.type === 'page');
     if (pages.length === 0) throw new Error('没有 type=page 的 target；用 cdpa.mjs targets 查看');
     return pages[0];
   }
-  const hit = targets.find(
+  const label = (t) => `[${t.type}] ${t.title || '(无标题)'}  ${t.url || ''}`;
+  const exact = targets.filter(
     (t) => t.id === ref || (t.url && t.url === ref) || (t.title && t.title === ref),
   );
-  if (!hit) throw new Error(`找不到 target：${ref}（用 cdpa.mjs targets 查看全部）`);
-  return hit;
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) {
+    throw new Error(
+      `target「${ref}」有歧义：${exact.length} 个 target 的 title 或 url 与它完全相同。请改用 id 或 url 片段区分：\n` +
+        exact.map(label).join('\n'),
+    );
+  }
+  const loose = targets.filter(
+    (t) => (t.url && t.url.includes(ref)) || (t.title && t.title.includes(ref)),
+  );
+  if (loose.length === 1) return loose[0];
+  if (loose.length > 1) {
+    throw new Error(
+      `target「${ref}」有歧义：${loose.length} 个 target 的 url 或 title 包含它。请写得更具体，或用 id：\n` +
+        loose.map(label).join('\n'),
+    );
+  }
+  throw new Error(`找不到 target：${ref}（用 cdpa.mjs targets 查看全部）`);
 }
-
 // Runtime.evaluate 包装：returnByValue + awaitPromise，异常转 throw
 export async function evalJs(cdp, expression) {
   const r = await cdp.send('Runtime.evaluate', {

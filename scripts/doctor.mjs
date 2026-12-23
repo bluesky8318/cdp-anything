@@ -1,7 +1,7 @@
 // doctor.mjs — 检查点执行：在指定 target 上逐个跑 pattern 的 check 块，输出 n/n passed
 // 两种后端同一条判据（JSON 序列化相等）：direct = cdpa 自己连 CDP；web-access = 经 web-access proxy 的 /eval
 // 前提：目标已可连（先 cdpa.mjs use / attach / launch）——doctor 不启动 app、不申请授权
-import { readSession } from './lifecycle.mjs';
+import { readSession, installedVersion } from './lifecycle.mjs';
 import { listTargets, pickTarget, withTarget, evalJs } from './cdp.mjs';
 import * as wa from './webaccess.mjs';
 
@@ -28,6 +28,7 @@ export async function runDoctor(pattern, { targetRef = null, jsonOut = false, co
     backend: 'direct',
     name: target.title || target.id,
     evalIn: (expr) => withTarget(target, (cdp) => evalJs(cdp, expr)),
+    version: { installed: installedVersion(pattern.meta), verified: pattern.meta.verified_app_version ?? null },
   }, jsonOut);
 }
 
@@ -54,7 +55,8 @@ async function runViaWebAccess(pattern, scope, { targetRef, jsonOut }) {
   }
 }
 
-export async function executeChecks(pattern, { backend, name, evalIn }, jsonOut) {
+// version（可选）：{ installed, verified }——已安装的 app 版本与 pattern 验证过的版本，写进报告并在文本输出里提示是否一致
+export async function executeChecks(pattern, { backend, name, evalIn, version = { installed: null, verified: null } }, jsonOut) {
   const results = [];
   for (const check of pattern.checks) {
     try {
@@ -73,6 +75,9 @@ export async function executeChecks(pattern, { backend, name, evalIn }, jsonOut)
     passed,
     total: results.length,
     allGreen: results.length > 0 && passed === results.length,
+    appVersion: version.installed,
+    verifiedAppVersion: version.verified,
+    versionMatches: version.installed && version.verified ? String(version.verified) === version.installed : null,
     results,
   };
   if (jsonOut) {
@@ -82,6 +87,9 @@ export async function executeChecks(pattern, { backend, name, evalIn }, jsonOut)
   }
   {
     console.log(`cdpa.mjs doctor — ${report.app}（后端 ${backend}，target: ${report.target}）`);
+    // 版本比对只提示、不改变 passed：检查点红绿由选择器决定，版本是「要不要重新验证」的线索
+    const v = report.versionMatches;
+    console.log(`app 版本：已安装 ${report.appVersion ?? '未知'} / pattern 验证 ${report.verifiedAppVersion ?? '-'}${v === false ? '  ⚠ 不一致——检查点通过也不代表新版本的语义操作仍成立，按 pattern-discipline 重新验证' : v === true ? '  ✓ 一致' : ''}`);
     for (const r of results) {
       const mark = r.pass ? '✓' : '✗';
       console.log(`${mark} ${r.name}`);

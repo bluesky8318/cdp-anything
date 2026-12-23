@@ -2,7 +2,7 @@
 
 > 本文的 `cdpa.mjs <命令>` 即 `node <skill>/scripts/cdpa.mjs <命令>`（本 skill 没有全局命令）。命令完整列表以 `node <skill>/scripts/cdpa.mjs help` 为准。
 
-所有命令 fail loudly：失败带原因与下一步指引。`--target <ref>` 接受 target id / url / title；省略时取 pattern 的 `default_target`（多窗口 app 用它钉住主窗口，如小豆芽），pattern 没写则取第一个 page target。
+所有命令 fail loudly：失败带原因与下一步指引。`--target <ref>` 接受 target id / url / title（精确匹配恰好 1 个才用；匹配到多个报「有歧义」并列出候选；没有精确匹配时按 url / title 的包含匹配且须唯一——title 会重名的 app 给 url 片段，如小米云服务的云相册用 `entries/gallery.html`）；省略时取 pattern 的 `default_target`（多窗口 app 用它钉住主窗口，如小豆芽），pattern 没写则取第一个 page target。
 
 ## 连接与会话
 

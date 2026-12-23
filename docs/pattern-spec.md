@@ -83,7 +83,7 @@ expect: true
 | `verified_app_version` | ✅ | doctor 全绿时的 app 版本 |
 | `updated` | ✅ | 最后验证日期 |
 | `targets_topology` | app 型必填 | 主窗口识别方式 + 其他 target 说明 |
-| `default_target` | 多窗口 app 建议写 | 省略 `--target` 时默认作用的 target：title / url / id 之一（精确匹配，规则同 `--target`）。不写则取第一个 page；声明了但该 target 不在列表里，操作命令报错而不是落到别的窗口 |
+| `default_target` | 多窗口 app 建议写 | 省略 `--target` 时默认作用的 target：title / url / id 之一（匹配规则同 `--target`：精确匹配优先、匹配到多个报「有歧义」、没有精确匹配时按包含匹配且须唯一；title 可能重名的 app 写 url 片段更稳）。不写则取第一个 page；声明了但该 target 不在列表里，操作命令报错而不是落到别的窗口 |
 
 ### 语义操作与检查点
 

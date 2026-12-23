@@ -27,7 +27,7 @@ targets_topology: |
 
 动词核对（同日同版本，全部在自开的 about:blank tab 上做，不碰用户的 tab）：`eval` / `clickAt` / `type` / `scroll` / `screenshot` / `targets --target` 每一步都用程序化断言核对结果；`key` 明确报不支持（exit 1）。
 
-共同前提：下文所有命令都带 `--app chrome --target <id|url|title>`，`<ref>` 的匹配规则是 id、完整 url、完整标题三者之一精确相等（见 `scripts/cdp.mjs` 的 `pickTarget`）。
+共同前提：下文所有命令都带 `--app chrome --target <id|url|title>`，`<ref>` 的匹配规则（见 `scripts/cdp.mjs` 的 `pickTarget`）：id / 完整 url / 完整 title 精确匹配恰好 1 个才用，匹配到多个会报「有歧义」并列出候选；没有精确匹配时按 url 或 title 的包含匹配，同样必须唯一。
 
 ## 语义操作
 

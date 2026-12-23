@@ -93,7 +93,7 @@ async function withOps(conn, flags, fn) {
   return withTarget(target, (cdp) => fn(directOps(cdp)));
 }
 
-// direct 后端省略 --target 时用哪个：pattern 声明的 default_target（title / url / id 精确匹配）> 第一个 page。
+// direct 后端省略 --target 时用哪个：pattern 声明的 default_target（title / url / id，规则同 --target：精确优先、歧义报错、包含匹配须唯一）> 第一个 page。
 // 多窗口 app 在 pattern 里写 default_target，防止默认落到别的窗口；声明的 target 不在就报错，不悄悄换窗口
 function defaultRef(conn) {
   if (conn.backend !== 'direct' || !conn.app) return null;
@@ -225,6 +225,13 @@ async function main() {
         }
         console.log(`${mark(a.status)} ${a.name.padEnd(16)} 端口 ${String(a.port).padEnd(5)} [${src}]${verified}${a.status === 'online' && a.browser ? `  ${a.browser}` : ''}`);
         if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}（按名字）或 cdpa.mjs attach ${a.port}`);
+        else {
+          // 离线：attach_only 的只能用户自己启动；其余给出 launch 提示
+          const meta = a.hasPattern ? loadPattern(a.name)?.meta : null;
+          console.log(meta?.attach_only === true
+            ? `    → 手动启动它（调试端口 ${a.port} 由它自己打开，cdpa 永不 launch），启动后 cdpa.mjs use ${a.name}`
+            : `    → cdpa.mjs launch ${a.name}（执行前确认；它若已在运行，会先请它退出再带调试参数启动）`);
+        }
       }
       return;
     }
@@ -283,6 +290,7 @@ async function main() {
         return;
       }
       console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
+      if (s.targetReady === false) console.error('⚠ 调试端口已就绪，但 10 秒内没看到 pattern 的 default_target——页面可能还在加载，或这个窗口没开。用 cdpa.mjs targets 查看。');
       return;
     }
 
@@ -291,9 +299,20 @@ async function main() {
       if (!s) { console.log('没有活动会话。'); return; }
       if (positional[0] && s.app && positional[0] !== s.app) throw new Error(`当前会话是「${s.app}」，不是「${positional[0]}」。`);
       const r = await stop(s);
-      console.log(r.stopped
-        ? `✓ 已结束调试实例${r.relaunched ? '并恢复正常启动' : ''}，会话已清。`
-        : `✓ ${r.note ?? '会话已清。'}`);
+      if (r.stopped) {
+        // 发出了正常启动请求但没等到进程出现：调试口确实关了，但 app 可能没起来——要说出来，不能报成功
+        if (r.relaunched && r.relaunchDetected === false) {
+          console.log(`⚠ 已结束调试实例并发出正常启动请求，但没等到「${s.app ?? 'app'}」的进程出现——请手动打开它。会话已清。`);
+          return;
+        }
+        console.log(`✓ 已结束调试实例${r.relaunched ? '并恢复正常启动' : ''}，会话已清。`);
+        return;
+      }
+      if (r.note) { console.log(`✓ ${r.note}`); return; }
+      // launch 实例没退干净：调试口还开着，不能只说「会话已清」
+      console.error(`✗ 调试实例没有完全退出（pid: ${(r.remaining ?? []).join(', ')}）——端口 ${s.port ?? '?'} 上的调试口还开着，本机任意进程都能控制它。`
+        + '请手动完全退出这个 app（⌘Q，或菜单栏 / 托盘里的退出）。会话记录已清。');
+      process.exitCode = 1;
       return;
     }
 
@@ -306,7 +325,7 @@ async function main() {
     case 'targets': {
       const conn = await requireConn(flags);
       const all = conn.backend === 'web-access' ? await wa.listTabs({ proxy: conn.proxy }) : await listTargets(conn.port);
-      // 给了 --target 就只看那一个：匹配规则与操作命令一致（id / 完整 url / 完整标题），可用来确认某个 tab 在不在
+      // 给了 --target 就只看那一个：匹配规则与操作命令一致（精确优先、歧义报错、包含匹配须唯一），可用来确认某个 tab 在不在
       const targets = flags.target ? [pickTarget(all, flags.target)] : all;
       if (flags.json) { console.log(JSON.stringify(targets, null, 2)); return; }
       const pages = targets.filter((t) => t.type === 'page');
