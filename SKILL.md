@@ -8,7 +8,7 @@ description: >
 license: MIT
 metadata:
   author: bluesky8318
-  version: "0.1.0"
+  version: "0.2.0"
   github: https://github.com/bluesky8318/cdp-anything
 ---
 
