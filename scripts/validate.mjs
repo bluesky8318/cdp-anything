@@ -22,7 +22,23 @@ export function validateAppPattern(file, { enforceName = true } = {}) {
   } else if (meta.binary === undefined || typeof meta.binary !== 'object' || Object.keys(meta.binary).length === 0) {
     errors.push('缺 binary 平台候选');
   }
+  if (meta.transport !== undefined && meta.transport !== 'pipe') errors.push('transport 若声明必须是 pipe（目前唯一的非端口传输：app 只认 --remote-debugging-pipe）');
+  if (meta.transport === 'pipe' && (meta.attach_only === true || isBrowser)) errors.push('attach_only / 浏览器型的 pattern 永不 launch，不该声明 transport: pipe');
   if (meta.default_target !== undefined && (typeof meta.default_target !== 'string' || !meta.default_target.trim())) errors.push('default_target 若声明必须是非空字符串（title / url / id 之一，匹配规则与 --target 相同）');
+  if (meta.target_tiebreak !== undefined && meta.target_tiebreak !== 'viewport') errors.push('target_tiebreak 若声明必须是 viewport（ref 命中多个 target 时取视口面积最大的可见 page）');
+  if (meta.default_target_filter !== undefined) {
+    if (typeof meta.default_target_filter !== 'string' || !meta.default_target_filter.trim()) {
+      errors.push('default_target_filter 若声明必须是非空字符串（在匹配 default_target 的每个 target 里求值的 JS 表达式，true 的才是默认 target）');
+    } else {
+      if (meta.default_target === undefined) errors.push('声明了 default_target_filter 就必须声明 default_target（过滤器只对 default_target 生效）');
+      try {
+        // 只编译不执行：表达式里的语法错误在 CI 就报出来，不用等真机
+        new (Object.getPrototypeOf(async function () {}).constructor)('return Boolean(' + meta.default_target_filter + ')');
+      } catch (err) {
+        errors.push(`default_target_filter 不是合法的 JS 表达式：${err.message}`);
+      }
+    }
+  }
   const checks = parseChecks(body);
   if (checks.length === 0) errors.push('没有任何 check 检查点');
   for (const c of checks) if (!c.eval) errors.push(`检查点 ${c.name} 缺 eval`);

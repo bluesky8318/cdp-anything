@@ -2,7 +2,7 @@
 // cdpa.mjs — cdp-anything 的命令入口（skill 脚本，不是全局命令）：node <skill>/scripts/cdpa.mjs <命令> …
 // 零依赖：手写参数解析。所有命令 fail loudly（错误带原因与下一步指引）。只面向 agent
 // 名称路由：命令用 --app <名字> 或当前会话（cdpa.mjs use <app>）定位目标，agent 与 skill 不碰端口（docs/adr/0001）
-import { listTargets, pickTarget, withTarget, evalJs, screenshotToFile } from './cdp.mjs';
+import { listTargets, pickTargetRanked, withTarget, evalJs, screenshotToFile } from './cdp.mjs';
 import { attach, launch, stop, readSession, writeSession } from './lifecycle.mjs';
 import { loadPattern, listPatterns } from './pattern.mjs';
 import { allEntries, appsWithStatus, registerApp, unregisterApp } from './registry.mjs';
@@ -38,6 +38,9 @@ const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（
   cdpa.mjs key <key> [--modifiers ctrl,alt]  按键（Backspace/Enter/Escape/Tab/ArrowLeft…/F5/a；浏览器后端不支持）
   cdpa.mjs scroll <y|top|bottom>             滚动当前 target
   cdpa.mjs screenshot [-o <路径>]            截图当前 target（默认 /tmp/cdpa-shot.png）
+  cdpa.mjs wake [--wait-until <js>] [--timeout <ms>] [--hold <ms>] [-o <路径>]
+                                           让后台 / 被遮挡窗口里的页面按可见、聚焦运行（只在页面可见时才推进的加载、
+                                           rAF、动画需要它）；保持到条件满足，超时 exit 1；浏览器后端不支持
   cdpa.mjs ax [--target <ref>]               无障碍树（canvas 类兜底感知；浏览器后端不支持）
   cdpa.mjs frames [--target <ref>]           列 frame（跨进程 iframe 采集前先看）
   cdpa.mjs pattern list|show <app>           列出/查看 pattern
@@ -67,6 +70,9 @@ function parseArgs(argv) {
     else if (a === '--app') flags.app = argv[++i];
     else if (a === '-o' || a === '--out') flags.out = argv[++i];
     else if (a === '--modifiers') flags.modifiers = argv[++i];
+    else if (a === '--wait-until') flags['wait-until'] = argv[++i];
+    else if (a === '--timeout') flags.timeout = Number(argv[++i]);
+    else if (a === '--hold') flags.hold = Number(argv[++i]);
     else positional.push(a);
   }
   return { positional, flags };
@@ -88,7 +94,7 @@ async function requireConn(flags) {
 // direct：默认第一个 page；web-access：必须 --target 显式指定 tab（不替用户挑浏览器里的 tab）
 async function withOps(conn, flags, fn) {
   const targets = conn.backend === 'web-access' ? await wa.listTabs({ proxy: conn.proxy }) : await listTargets(conn.port);
-  const target = pick(conn, targets, flags.target);
+  const target = await pick(conn, targets, flags.target);
   if (conn.backend === 'web-access') return fn(webAccessOps(conn, target));
   return withTarget(target, (cdp) => fn(directOps(cdp)));
 }
@@ -102,11 +108,37 @@ function defaultRef(conn) {
   return typeof ref === 'string' && ref ? ref : null;
 }
 
-function pick(conn, targets, ref) {
+// pattern 声明的歧义决胜规则：target_tiebreak: viewport = ref 命中多个时取视口面积最大的可见 page。
+// 壳窗口 + 多个内容视图、光看 title / url 分不开主视图和弹出窗口的 app 用（如 Figma）；没声明 → null，歧义照旧报错
+function tiebreakOf(conn) {
+  if (conn.backend !== 'direct' || !conn.app) return null;
+  return loadPattern(conn.app)?.meta?.target_tiebreak === 'viewport' ? 'viewport' : null;
+}
+
+async function pick(conn, targets, ref) {
   if (conn.backend === 'web-access' && !ref) {
     throw new Error(`浏览器后端必须用 --target <id|url|title> 指定 tab（不替你挑浏览器里的 tab）。现有 ${targets.length} 个，cdpa.mjs targets --app ${conn.app} 查看。`);
   }
-  return pickTarget(targets, ref ?? defaultRef(conn));
+  return pickTargetRanked(targets, ref ?? defaultRef(conn), {
+    tiebreak: tiebreakOf(conn),
+    // 过滤器只对 pattern 的 default_target 生效：显式 --target 是调用方的明确选择，不再过滤
+    filter: ref ? null : filterOf(conn),
+  });
+}
+
+// pattern 的 default_target_filter：在匹配 default_target 的每个 target 里求值的 JS 表达式，只有 true 的才可能成为默认 target
+// （同一个 url 下有多种视图的 app 用它指明默认视图，如 Figma 的首页视图）；没声明 → null
+function filterOf(conn) {
+  if (conn.backend !== 'direct' || !conn.app) return null;
+  const filter = loadPattern(conn.app)?.meta?.default_target_filter;
+  return typeof filter === 'string' && filter.trim() ? filter : null;
+}
+
+// 给一个 promise 设上限；用完清掉计时器（留着的计时器会让进程在命令结束后多挂一会儿才退出）
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 function unsupported(what) {
@@ -289,7 +321,7 @@ async function main() {
         console.log(`✓ 「${s.app}」已在运行（端口 ${s.port}），已直接连接——无需重启。`);
         return;
       }
-      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
+      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}${s.transport === 'pipe' ? '，经管道桥接进程' : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
       if (s.targetReady === false) console.error('⚠ 调试端口已就绪，但 10 秒内没看到 pattern 的 default_target——页面可能还在加载，或这个窗口没开。用 cdpa.mjs targets 查看。');
       return;
     }
@@ -326,12 +358,15 @@ async function main() {
       const conn = await requireConn(flags);
       const all = conn.backend === 'web-access' ? await wa.listTabs({ proxy: conn.proxy }) : await listTargets(conn.port);
       // 给了 --target 就只看那一个：匹配规则与操作命令一致（精确优先、歧义报错、包含匹配须唯一），可用来确认某个 tab 在不在
-      const targets = flags.target ? [pickTarget(all, flags.target)] : all;
+      const targets = flags.target ? [await pickTargetRanked(all, flags.target, { tiebreak: tiebreakOf(conn) })] : all;
       if (flags.json) { console.log(JSON.stringify(targets, null, 2)); return; }
       const pages = targets.filter((t) => t.type === 'page');
       const def = defaultRef(conn);
-      // 列表命令不因为默认 target 不在而失败（窗口可能被关了），只是不打 ★ 并说明
-      const star = def ? targets.find((t) => t.id === def || t.url === def || t.title === def) : pages[0];
+      // ★ 与操作命令同一条规则（default_target + 决胜规则）。列表命令不因为选不出默认 target 而失败（窗口可能被关了），只是不打 ★ 并说明
+      let star = pages[0];
+      if (def) {
+        try { star = await pick(conn, targets, null); } catch { star = null; }
+      }
       console.log(flags.target ? `targets（--target ${flags.target} 命中 ${targets.length} 个）：` : `targets（${targets.length}，其中 page ${pages.length}）：`);
       for (const t of targets) {
         const mark = conn.backend === 'web-access' ? '·' : (t.type === 'page' && star === t ? '★' : (t.type === 'page' ? '·' : ' '));
@@ -342,7 +377,7 @@ async function main() {
       if (conn.backend !== 'web-access' && !flags.target && def) {
         console.log(star
           ? `（★ = 默认 target，来自 pattern 的 default_target「${def}」；省略 --target 的命令都作用于它）`
-          : `（pattern 声明的默认 target「${def}」不在列表里：该窗口可能已关闭；省略 --target 的操作命令会报错，不会落到别的窗口）`);
+          : `（pattern 声明的默认 target「${def}」选不出来：不在列表里（该窗口可能已关闭）、都不满足 default_target_filter（默认视图还没加载出来），或匹配到的都不可见；省略 --target 的操作命令会报错，不会落到别的窗口）`);
       }
       return;
     }
@@ -427,11 +462,63 @@ async function main() {
       return;
     }
 
+
+    // wake：把页面当作可见、聚焦来运行。被遮挡 / 后台的 Electron 窗口里 document.visibilityState 是 hidden、requestAnimationFrame 不触发，
+    // 有的页面（实测 Figma 126.13.7 的文件编辑器）因此永远停在加载页。CDP 的焦点模拟 + lifecycle active 能让页面按可见运行，
+    // 但只在 DevTools 会话挂着时有效——所以这条命令保持连接直到条件满足（或超时），不碰系统窗口、不抢焦点
+    case 'wake': {
+      const conn = await requireConn(flags);
+      if (conn.backend === 'web-access') unsupported('wake');
+      const until = flags['wait-until'] ?? null;
+      const timeoutMs = flags.timeout ?? 20000;
+      const holdMs = flags.hold ?? 0;
+      if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new Error('--timeout 必须是非负的毫秒数');
+      if (!Number.isFinite(holdMs) || holdMs < 0) throw new Error('--hold 必须是非负的毫秒数');
+      const targets = await listTargets(conn.port);
+      await withTarget(await pick(conn, targets, flags.target), async (cdp) => {
+        // 这两条没有回包就是页面卡死了：设上限，别让调用方永远等
+        // 计时器用完就清：留着的 setTimeout 会让进程在命令结束后多挂几秒才退出
+        const DEAD = (what) => `${what} 5 秒没有回包——这个 target 可能已经卡死；用 cdpa.mjs targets 换一个（--target）`;
+        await withTimeout(cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }), 5000, DEAD('Emulation.setFocusEmulationEnabled'));
+        await withTimeout(cdp.send('Page.setWebLifecycleState', { state: 'active' }), 5000, DEAD('Page.setWebLifecycleState'));
+        const t0 = Date.now();
+        let ok = true;
+        let last = '（还没求值）';
+        if (until) {
+          ok = false;
+          while (Date.now() - t0 < timeoutMs) {
+            const left = timeoutMs - (Date.now() - t0);
+            try {
+              const value = await withTimeout(evalJs(cdp, until), Math.max(left, 1), '求值超时');
+              last = JSON.stringify(value) ?? String(value);
+              if (value) { ok = true; break; }
+            } catch (err) {
+              last = `求值出错：${err.message}`;
+            }
+            await new Promise((r) => setTimeout(r, Math.min(250, Math.max(timeoutMs - (Date.now() - t0), 0))));
+          }
+        }
+        const elapsed = Date.now() - t0;
+        if (!ok) {
+          console.log(`✗ 页面已按可见、聚焦运行 ${elapsed} ms，但条件在 ${timeoutMs} ms 内没有满足：${until}（最后一次取值 ${last}）`);
+          process.exitCode = 1;
+        } else {
+          console.log(`${until ? '✓ 页面已按可见、聚焦运行，条件满足' : '✓ 页面已按可见、聚焦运行'}（${elapsed} ms）——会话断开后恢复原状`);
+        }
+        if (ok && holdMs > 0) await new Promise((r) => setTimeout(r, holdMs));
+        if (flags.out) {
+          await screenshotToFile(cdp, flags.out);
+          console.log(`✓ 截图已存：${flags.out}`);
+        }
+      });
+      return;
+    }
+
     case 'ax': {
       const conn = await requireConn(flags);
       if (conn.backend === 'web-access') unsupported('ax');
       const targets = await listTargets(conn.port);
-      await withTarget(pick(conn, targets, flags.target), async (cdp) => {
+      await withTarget(await pick(conn, targets, flags.target), async (cdp) => {
         const tree = await cdp.send('Accessibility.getFullAXTree', {});
         if (flags.json) { console.log(JSON.stringify(tree.nodes ?? [], null, 2)); return; }
         for (const n of (tree.nodes ?? []).slice(0, 200)) {
@@ -447,7 +534,7 @@ async function main() {
       const conn = await requireConn(flags);
       if (conn.backend === 'web-access') {
         const tabs = await wa.listTabs({ proxy: conn.proxy });
-        const target = pick(conn, tabs, flags.target);
+        const target = await pick(conn, tabs, flags.target);
         const list = await wa.listFrames(target.id, { proxy: conn.proxy });
         if (flags.json) { console.log(JSON.stringify(list, null, 2)); return; }
         const items = Array.isArray(list) ? list : [];
@@ -459,7 +546,7 @@ async function main() {
         return;
       }
       const targets = await listTargets(conn.port);
-      await withTarget(pick(conn, targets, flags.target), async (cdp) => {
+      await withTarget(await pick(conn, targets, flags.target), async (cdp) => {
         const tree = await cdp.send('Page.getFrameTree', {});
         const walk = (f, depth = 0) => {
           console.log(`${'  '.repeat(depth)}frameId=${f.frame.id} url=${f.frame.url ?? ''}`);

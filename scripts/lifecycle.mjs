@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { listTargets, pickTarget, probeVersion } from './cdp.mjs';
+import { fileURLToPath } from 'node:url';
+import { listTargets, pickTarget, pickTargetRanked, probeVersion } from './cdp.mjs';
 import { resolveBinary } from './pattern.mjs';
 import { isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
-import { SESSION_FILE } from './paths.mjs';
+import { CONFIG_DIR, SESSION_FILE } from './paths.mjs';
 
 export { SESSION_FILE };
 
@@ -208,7 +209,8 @@ function fireAndForget(child) {
 //     直接 exec 的话 macOS 会把权限归属算到启动它的进程头上。-n 新实例，-g 不抢前台；stdout / stderr 落到临时日志供失败时取证
 //   - 其他情况 → 直接 spawn（自成进程组：发出它的终端关闭不会把它带走）
 // 返回 { via, child, errLog }
-function startApp(binary, port, { name, platform = process.platform, env = launchEnv(), spawnFn = spawn }) {
+function startApp(binary, port, { name, platform = process.platform, env = launchEnv(), spawnFn = spawn, transport = null, node = null }) {
+  if (transport === 'pipe') return startPipeApp(binary, port, { name, env, spawnFn, node: node ?? daemonNode() });
   const args = [`--remote-debugging-port=${port}`];
   const bundle = bundleOf(binary);
   if (platform === 'darwin' && bundle) {
@@ -224,12 +226,46 @@ function startApp(binary, port, { name, platform = process.platform, env = launc
   return { via: 'spawn', child: spawnFn(binary, args, { stdio: 'ignore', detached: true, env }), errLog: null };
 }
 
+// ---------- transport: pipe（Figma 126.1.2 起静默丢弃 --remote-debugging-port，只认 --remote-debugging-pipe） ----------
+// 管道方式要求 app 是「父进程」的子进程：常驻的 pipedaemon.mjs 直接 spawn 它、持有两条管道，并在 127.0.0.1:<端口> 上
+// 模拟 DevTools 端点，对其它模块来说与真正的调试端口无异。代价：不再经 open（LaunchServices）启动——macOS 的隐私权限
+//（麦克风 / 屏幕 / 自动化）归属可能算到启动桥接进程的那个进程头上；不要手杀桥接进程（管道一断 app 可能跟着走），用 stop。
+export function daemonNode({ execPath = process.execPath, electron = process.versions.electron, run = spawnSync } = {}) {
+  if (!electron) return execPath;
+  const r = run('node', ['--version'], { encoding: 'utf8' });
+  if (r?.status === 0) return 'node';
+  throw new Error('当前进程其实是 Electron（ELECTRON_RUN_AS_NODE），不能用它当桥接进程；需要 PATH 里有一个 node。');
+}
+
+export function pipeLogPath(name) {
+  return path.join(CONFIG_DIR, `pipe-${name}.log`);
+}
+
+function startPipeApp(binary, port, { name, env, spawnFn, node = daemonNode() }) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  const log = pipeLogPath(name);
+  const script = fileURLToPath(new URL('./pipedaemon.mjs', import.meta.url));
+  const child = spawnFn(node, [script, '--port', String(port), '--app', name, '--log', log, '--', binary], {
+    stdio: 'ignore',
+    detached: true, // 自成进程组：发出 launch 的终端关闭不会把桥接（连同 app）带走
+    env,
+  });
+  return { via: 'pipe', child, errLog: log, transport: 'pipe' };
+}
+
 const LAUNCH_FAILURE_HINT = [
   '常见原因：',
   '  ① 它已在运行但没开调试端口（单实例锁：新实例把参数移交给旧实例后自己退出）——完全退出后重试；',
   '  ② 这个 app 在打包版里拒绝调试参数（日志里有 Debugging switches are unavailable 之类）——它不适用本方案，pattern 里如实记录；',
   '  ③ 启动它的环境带了 ELECTRON_RUN_AS_NODE（日志里有 bad option）——cdpa launch 已自动去掉；手动启动时先 env -u ELECTRON_RUN_AS_NODE。',
   '  ④ app 刚升级到比 pattern 里 verified_app_version 更新的版本——厂商可能在新版里剥离了调试开关，这时日志里可以什么都没有；核对版本（macOS：访达里看 app 简介），按 troubleshooting 处理。',
+].join('\n');
+
+// transport: pipe 专有的失败线索（日志是桥接进程自己写的）
+const PIPE_FAILURE_HINT = [
+  'transport: pipe 的 app 是由桥接进程（scripts/pipedaemon.mjs）以子进程方式启动的：',
+  '  ⑤ 它可能要求经由系统（open）启动才能正常起来（单实例、登录态、隐私权限归属）——先正常打开一次确认它能起来，再按 pattern 的记录排查；',
+  '  ⑥ 不要手杀桥接进程：管道一断 app 可能跟着退出。用 cdpa.mjs stop。',
 ].join('\n');
 
 function readTail(file, max = 1200) {
@@ -242,7 +278,7 @@ function readTail(file, max = 1200) {
 }
 
 // 等调试端口就绪。子进程先退出就立即失败，不干等满超时；失败信息带上启动日志尾部与常见原因
-export async function waitReady(name, port, { child = null, errLog = null, timeoutMs = 20000, probe = probeVersion } = {}) {
+export async function waitReady(name, port, { child = null, errLog = null, timeoutMs = 20000, probe = probeVersion, transport = null } = {}) {
   let exited = null;
   const onExit = (code, signal) => { exited = `进程已退出（退出码 ${code ?? '-'}${signal ? `，信号 ${signal}` : ''}）`; };
   const onError = (e) => { exited = `进程启动失败（${e.message}）`; };
@@ -260,7 +296,7 @@ export async function waitReady(name, port, { child = null, errLog = null, timeo
   const why = exited ?? `${timeoutMs}ms 内无响应（最后错误：${lastErr?.message ?? '未知'}）`;
   const tail = readTail(errLog);
   throw new Error(`「${name}」启动后调试端口 ${port} 没有就绪：${why}。`
-    + (tail ? `\n启动日志（${errLog}）末尾：\n${tail}` : '') + `\n${LAUNCH_FAILURE_HINT}`);
+    + (tail ? `\n启动日志（${errLog}）末尾：\n${tail}` : '') + `\n${LAUNCH_FAILURE_HINT}` + (transport === 'pipe' ? `\n${PIPE_FAILURE_HINT}` : ''));
 }
 
 // launch：三态智能启动
@@ -329,15 +365,22 @@ export async function launch(pattern, {
     if (rest.length > 0) await terminate(name, rest);
   }
 
-  const started = startApp(binary, port, { name, platform, env: launchEnv(env), spawnFn });
-  const version = await waitReady(name, port, { child: started.child, errLog: started.errLog, probe, timeoutMs: readyTimeoutMs });
+  const transport = pattern.meta.transport === 'pipe' ? 'pipe' : null;
+  const started = startApp(binary, port, { name, platform, env: launchEnv(env), spawnFn, transport });
+  const version = await waitReady(name, port, { child: started.child, errLog: started.errLog, probe, timeoutMs: readyTimeoutMs, transport });
   started.child?.unref?.(); // 不拖住 CLI 退出
-  const targetReady = await waitTargetReady(port, pattern.meta.default_target, { list, timeoutMs: targetTimeoutMs });
+  const targetReady = await waitTargetReady(port, pattern.meta.default_target, {
+    list,
+    timeoutMs: targetTimeoutMs,
+    filter: typeof pattern.meta.default_target_filter === 'string' && pattern.meta.default_target_filter ? pattern.meta.default_target_filter : null,
+    tiebreak: pattern.meta.target_tiebreak === 'viewport' ? 'viewport' : null,
+  });
   // 会话记主进程 pid：open 启动没有子进程句柄，从「以它为可执行文件的进程」里取最小的那个。
   // 不能取监听端口的进程——有的 app（2026-12-23 实测豆包 2.40.20）调试口开在子进程 Doubao Browser 上，杀它不等于退出 app
   const pid = started.child?.pid ?? mainPid(instances(binary, { platform })) ?? pidListeningOn(port, { platform });
   const session = {
     mode: 'launch', port, app: name, pid, startedAt: new Date().toISOString(), binary, browser: version.Browser ?? '', via: started.via,
+    ...(transport ? { transport } : {}), // pipe：pid 是桥接进程，app 是它的子进程
   };
   writeSession(session);
   return { ...session, drifted, targetReady };
@@ -345,17 +388,22 @@ export async function launch(pattern, {
 
 // 端口就绪 ≠ 页面就绪：2026-12-23 实测小米云服务 3.0.2 端口不到 1 秒就通，但页面 title 要再等约 3 秒才出现。
 // launch 返回前等 pattern 声明的 default_target 出现，让「launch 成功」=「可以立刻操作」；等不到只返回 false——不猜、也不算失败，doctor 会把真实状态报出来
-export async function waitTargetReady(port, ref, { timeoutMs = 10000, list = listTargets } = {}) {
+export async function waitTargetReady(port, ref, { timeoutMs = 10000, list = listTargets, filter = null, tiebreak = null } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
       if (!ref) {
         pickTarget(await list(port));
       } else {
-        pickTarget(await list(port), ref);
+        // 与操作命令同一条规则：带 pattern 的 default_target_filter / 决胜规则——默认视图真加载出来（过滤器通过）才算就绪
+        await pickTargetRanked(await list(port), ref, { filter, tiebreak });
       }
       return true;
-    } catch { /* 还没出现（或端口刚好断了） */ }
+    } catch (err) {
+      // 歧义 = 声明的 target 已经在了（只是不止一个；操作命令会按 pattern 的决胜规则选）
+      if (err?.code === 'AMBIGUOUS_TARGET') return true;
+      /* 还没出现（或端口刚好断了） */
+    }
     await sleep(300);
   }
   return false;

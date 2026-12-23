@@ -23,6 +23,8 @@ CDP 端口（`--remote-debugging-port`）开启期间，**本机任意进程**�
 
 选型与依赖边界见 [ADR-0001](adr/0001-routing-proxy-vs-direct.md)。
 
-## 加固路线（v2 评估）
+## 管道桥接（transport: pipe）
 
-`--remote-debugging-pipe`：经 fd 3/4 管道通信，不监听任何端口——要求 cdpa 作为父进程启动目标 app，与 launch 场景天然匹配。attach 场景无法使用 pipe。
+`--remote-debugging-pipe`：app 经继承来的 fd 3/4 管道通信，自己不监听任何端口。有的 app（Figma 126.1.2 起）把端口开关丢掉、只认这种方式，所以 cdpa 实现了桥接：launch 时由常驻的 `scripts/pipedaemon.mjs`（Node）spawn app 并持有管道，同时在 `127.0.0.1:<注册端口>` 上模拟 DevTools 端点（`/json/version`、`/json/list`、页面与浏览器级 WebSocket），其余命令照常连注册端口。
+
+安全面与调试端口**等价**：桥接只听 loopback，但会话期间本机任意进程同样能经它完全控制 app——上面的风险模型与缓解（会话制、launch 从严、stop 收尾）原样适用。两点差异：管道只能在启动时继承，这类 app 只能 launch、不能 attach；桥接进程是 app 的父进程，不要手杀（用 `cdpa.mjs stop`，它会先请 app 自己退出）。

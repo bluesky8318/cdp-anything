@@ -2,7 +2,7 @@
 // 两种后端同一条判据（JSON 序列化相等）：direct = cdpa 自己连 CDP；web-access = 经 web-access proxy 的 /eval
 // 前提：目标已可连（先 cdpa.mjs use / attach / launch）——doctor 不启动 app、不申请授权
 import { readSession, installedVersion } from './lifecycle.mjs';
-import { listTargets, pickTarget, withTarget, evalJs } from './cdp.mjs';
+import { listTargets, pickTarget, pickTargetRanked, withTarget, evalJs } from './cdp.mjs';
 import * as wa from './webaccess.mjs';
 
 // conn：{ backend: 'direct', port, app } 或 { backend: 'web-access', proxy, app }；不传则用当前会话
@@ -23,7 +23,11 @@ export async function runDoctor(pattern, { targetRef = null, jsonOut = false, co
   const targets = await listTargets(scope.port);
   // 没给 --target 时用 pattern 的 default_target（多窗口 app 防止落到别的窗口），没写则第一个 page
   const declared = typeof pattern.meta.default_target === 'string' && pattern.meta.default_target ? pattern.meta.default_target : null;
-  const target = pickTarget(targets, targetRef ?? declared);
+  // pattern 声明了 target_tiebreak 时，歧义按它决胜（与操作命令同一条规则）
+  const tiebreak = pattern.meta.target_tiebreak === 'viewport' ? 'viewport' : null;
+  const filter = typeof pattern.meta.default_target_filter === 'string' && pattern.meta.default_target_filter ? pattern.meta.default_target_filter : null;
+  // 与操作命令同一条规则：过滤器只对 default_target 生效（显式 --target 不过滤）
+  const target = await pickTargetRanked(targets, targetRef ?? declared, { tiebreak, filter: targetRef ? null : filter });
   return executeChecks(pattern, {
     backend: 'direct',
     name: target.title || target.id,
