@@ -9,6 +9,7 @@
 - 会话制：`launch` 注入端口，`stop` 杀掉带调试参数的实例并恢复正常启动——端口只在会话内存在
 - `attach` 只连接、不改动进程；断连即结束
 - doctor / discover 的输出不含页面数据本身，只含结构信息与路径
+- 管道桥接（`transport: pipe`，如 Figma）：app 不开端口、只经继承来的管道通信；cdpa 用常驻桥接进程持有管道，并在 `127.0.0.1:<注册端口>` 上模拟 DevTools 端点。安全面与调试端口**等价**（同样只听 loopback、同样只在会话内存在），见 [docs/security-notes.md](docs/security-notes.md)
 
 ## 已知边界
 

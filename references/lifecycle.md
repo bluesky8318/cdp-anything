@@ -15,16 +15,19 @@
 - 端口来源：注册表（内置 registry.json + 用户 ~/.cdp-anything/registry.json，同名用户赢）；注册端口被其他进程占时**范围内顺延**（从 preferred 向后找第一个空闲，保持靠近原端口）并回写注册表
 - 确认口径（本人拍板 v1 从严）：**每次 launch 前明确告知「将退出 X（pid …）并以调试模式重启，未保存状态可能丢失」，得到同意才执行**；没有运行实例时直接启动，但也要说明这是调试模式启动
 - attach_only（浏览器）：pattern 标注后 launch 直接拒绝——浏览器是用户日常环境，永不注入
+- 管道型（`transport: pipe`，如 Figma）：app 不认 `--remote-debugging-port`、只认 `--remote-debugging-pipe`。launch 由常驻的桥接进程 `scripts/pipedaemon.mjs` 直接 spawn 可执行文件并持有管道，同时在注册端口上模拟 DevTools 端点（`/json/version`、`/json/list`、页面与浏览器级 WebSocket），其余命令照常连注册端口。会话里的 pid 是桥接进程（带 `transport: pipe`），app 是它的子进程；桥接只听 127.0.0.1，日志在 `~/.cdp-anything/pipe-<app>.log`。管道只能在启动时继承 → 这类 app 只能 launch、不能 attach
 - 前置硬校验：port 必须已在 registry.json 登记（9300-9399 段）
 - 版本比对：launch 一开始就读 .app 的 Info.plist（macOS），已安装版本与 pattern 的 `verified_app_version` 不一致时打印 ⚠——厂商常在升级后封掉调试参数，launch 失败而启动日志里什么都没有时先看这一行
 - 启动环境：launch 以净化过的环境启动 app（剔除 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS`；darwin 走 `open` 时同理）——在 Electron 类 agent 的内嵌终端里这两个变量常被继承，带着它们启动的 Electron 应用会以 Node 模式起来后因 `bad option: --remote-debugging-port=N` 退出。手动 `open` 启动要先 `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS`
-- 就绪判定：`/json/version` 通了之后再等 pattern 的 `default_target` 出现（每 300ms 探一次，最多 10 秒）——有的 app 端口不到 1 秒就通、窗口 title 要再等约 3 秒；超时只打印警告不算失败，接着 `cdpa.mjs targets` 看窗口是否加载完
+- 就绪判定：`/json/version` 通了之后再等 pattern 的 `default_target` 能选出来（每 300ms 探一次，最多 10 秒；声明了 `default_target_filter` 的要过滤器通过，即默认视图真加载出来）——有的 app 端口不到 1 秒就通、窗口 title 要再等约 3 秒；超时只打印警告不算失败，接着 `cdpa.mjs targets` 看窗口是否加载完
+- 端口就绪 ≠ 页面会推进：窗口被别的窗口完全挡住时（macOS），页面 `document.visibilityState` 是 hidden、requestAnimationFrame 不触发，只在可见时推进的加载会一直卡着（实测 Figma 126.13.7 的文件编辑器停在 Loading、首页搜索一直是骨架屏）。cdpa 不抢焦点——需要时对那个 target 跑 `cdpa.mjs wake`（见 cdp-ops）
 
 ## stop（还原）
 
 - 只对 launch 会话有意义，按「最温和 → 次温和 → 信号」三段请调试实例退出：① 经调试端口发 CDP `Browser.close`；② 没请成或没退干净 → Apple Event `quit`（macOS）；③ 仍没退 → SIGTERM（8s，不强杀）。全部退出后才恢复正常启动（darwin：`open -g -a <App>`；其他平台：不带参数重跑 binary），并等到进程真的出现（最多 10 秒）才算恢复——没等到会提示「请手动打开它」
 - stop 之后不要立刻 launch：刚恢复启动的实例可能还没被拉起来，紧接着的 launch 会再起一个带调试端口的实例，输掉单实例锁竞争后静默退出；先 `cdpa.mjs apps` 或 `targets` 确认它的状态
 - attach 会话执行 stop 只清会话记录，不碰目标进程
+- 管道型会话：stop 结束的是桥接进程（先经管道发 `Browser.close` 请 app 自己退出，等不到才 SIGTERM / SIGKILL），然后恢复正常启动。不要手杀桥接进程——管道一断 app 可能跟着退出，而且它的子进程会失去归属
 
 ## 端口约定
 

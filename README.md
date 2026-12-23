@@ -44,6 +44,10 @@ cdpa.mjs launch doubao               # 没开调试口的桌面 app：确认后�
 cdpa.mjs use doubao                   # 豆包这类 agent：之后按 pattern 的「派发一个任务并等它完成」发任务、读回复
 cdpa.mjs stop doubao                 # 用完还原：结束调试实例，恢复正常启动
 
+cdpa.mjs launch figma                # 只认调试管道的 app（Figma）：确认后由桥接进程带管道启动，端口照常
+cdpa.mjs wake --hold 5000 &          # 窗口被挡住时页面不推进：先让页面按可见运行（后台保持 5 秒），不抢焦点
+cdpa.mjs screenshot -o /tmp/figma.png && cdpa.mjs stop figma
+
 cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需要 web-access）
 cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 ```
@@ -56,8 +60,9 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | 小米云服务 | `micloud` | 云相册：按月读照片数与清单、相册清单、预览详情（只读） | 3.0.2 | 模块页是独立 webview，要指定 `--target` |
 | 豆包 | `doubao` | 派发任务、等完成、读回复、运行中停止、切换会话 | 2.40.20 | 对话模式；agent 类，发送消耗额度 |
 | ZCode | `zcode` | 派发任务、排队、停止、读回复 | 4.2.1 | agent 类，发送消耗额度 |
-| WorkBuddy AI（国际版） | `workbuddy-ai` | 派发任务、等完成、读回复、运行中停止、切换会话 | 5.11.7 | agent 类，发送消耗额度 |
+| WorkBuddy AI（国际版） | `workbuddy-ai` | 派发任务、等完成、读回复、运行中停止、切换会话 | 5.12.5 | agent 类，发送消耗额度 |
 | WorkBuddy（国内版） | `workbuddy` | 同上（在 5.13.2 上验证过） | 5.13.2 | **5.14.0 起厂商剥离了调试开关，开不了调试口**，见 pattern |
+| Figma | `figma` | 读首页状态、首页搜索、打开文件并截图、关标签（全部只读） | 126.13.7 | 只认 `--remote-debugging-pipe`（`transport: pipe`，只能 launch）；窗口被挡住时要先 `wake`；不收录任何写入操作 |
 | Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
 
 其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern；小米互联服务（超级小爱）在打包版里拒绝了调试参数，本方案不适用。
@@ -75,13 +80,14 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | `scripts/pattern.mjs` / `doctor.mjs` / `discover.mjs` / `validate.mjs` | pattern 解析 / 检查点 / 采集草稿 / 格式校验 |
 | `scripts/keys.mjs` / `selectors.mjs` | 按键名与修饰键 → 真实 CDP 按键事件；`text=` 文本选择器定位 |
 | `scripts/paths.mjs` / `version.mjs` | 配置目录与版本号的唯一出处 |
-| `patterns/` | 内置 pattern（`app_<app>.md`、`site_<domain>.md`）与 `registry.json`；现有：`chrome`（浏览器型）、`xiaodouya`（小豆芽）、`micloud`（小米云服务）、`doubao`（豆包）、`zcode`、`workbuddy-ai`、`workbuddy` |
+| `scripts/pipedaemon.mjs` | 管道桥接进程：以子进程方式启动只认 `--remote-debugging-pipe` 的 app（`transport: pipe`），持有管道并在注册端口上模拟 DevTools 端点 |
+| `patterns/` | 内置 pattern（`app_<app>.md`、`site_<domain>.md`）与 `registry.json`；现有：`chrome`（浏览器型）、`xiaodouya`（小豆芽）、`micloud`（小米云服务）、`doubao`（豆包）、`zcode`、`workbuddy-ai`、`workbuddy`、`figma` |
 | `references/` | 按需加载：命令速查、生命周期、pattern 纪律、discover 清单、故障排查 |
 | `templates/` | 新 pattern 骨架 |
 | `docs/` | pattern 规范、安全说明、架构决策记录（ADR） |
 | `tests/` | 单测：`node --test tests/runtime/ tests/patterns/` |
 
-配置目录 `~/.cdp-anything/`：`registry.json`（用户注册表）、`session.json`（当前会话）、`patterns/`（本地 pattern，同名优先于内置）、`discover/`（采集草稿）。`CDPA_HOME` 可整体换位置。
+配置目录 `~/.cdp-anything/`：`registry.json`（用户注册表）、`session.json`（当前会话）、`patterns/`（本地 pattern，同名优先于内置）、`discover/`（采集草稿）、`pipe-<app>.log`（管道桥接进程的日志）。`CDPA_HOME` 可整体换位置。
 
 ## 与既有路线的关系
 
@@ -92,6 +98,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | 官方 API/CLI | 大多数桌面 app 没有 | 直接操作现有 UI，等官方不如自己通 |
 
 浏览器为什么不直连、为什么复用 web-access 的连接，见 [ADR-0001](docs/adr/0001-routing-proxy-vs-direct.md)。
+只认调试管道的 app 怎么接（管道桥接）、默认 target 的过滤 / 决胜规则、窗口被挡住时的 `wake`，见 [ADR-0002](docs/adr/0002-debug-pipe-bridge-and-wake.md)。
 
 ## 安全须知
 
@@ -103,6 +110,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [DISCOVER.md](DISCOVER.md) —— 为新软件接入 pattern 的方法论（七阶段 SOP）
 - [docs/pattern-spec.md](docs/pattern-spec.md) —— pattern 文件规范
 - [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制、对 web-access 的依赖说明
+- [docs/adr/0002-debug-pipe-bridge-and-wake.md](docs/adr/0002-debug-pipe-bridge-and-wake.md) —— 调试管道桥接（transport: pipe）、默认 target 的过滤 / 决胜规则、wake
 - [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南（pattern PR 须附真机 doctor 全绿输出）
 
 ## 致谢

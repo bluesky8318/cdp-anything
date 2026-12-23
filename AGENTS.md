@@ -18,11 +18,11 @@
 
 ## 结构速览
 
-- `scripts/` —— runtime，刻意扁平：cdpa（入口）/ check-deps / cdp / lifecycle / registry / resolve / pattern / doctor / discover / validate / paths / webaccess / browser / keys / selectors / version，一模块一文件；webaccess 是唯一知道 web-access HTTP API 的文件；resolve 做名称路由（名字 → direct 端口 / web-access proxy）；paths 是配置目录（~/.cdp-anything）、version 是版本号的唯一出处
+- `scripts/` —— runtime，刻意扁平：cdpa（入口）/ check-deps / cdp / lifecycle / registry / resolve / pattern / doctor / discover / validate / paths / webaccess / browser / keys / selectors / version / pipedaemon，一模块一文件；pipedaemon 是 `transport: pipe` 的桥接进程（spawn app、持有调试管道、在注册端口上模拟 DevTools 端点，自带 WebSocket 服务端）；webaccess 是唯一知道 web-access HTTP API 的文件；resolve 做名称路由（名字 → direct 端口 / web-access proxy）；paths 是配置目录（~/.cdp-anything）、version 是版本号的唯一出处
 - `patterns/` —— 全扁平、文件名前缀分型：`app_<app>.md` / `site_<domain>.md`，前缀即型别单一真源；`registry.json` 登记 app、端口、verified 版本（CI 校验端口不重）
 - `SKILL.md` + `references/` —— agent 入口与按需加载的参考（cdp-ops / lifecycle / pattern-discipline / discover-checklist / troubleshooting）；仓库根目录就是 skill，不发 npm、没有全局命令；pattern 不复制进说明
 - `templates/pattern.template.md` —— 新 pattern 骨架
-- `tests/` —— runtime 单测（node:test）+ pattern 格式校验（CI 可跑）；真机 doctor 进不了 CI，靠贡献者附输出
+- `tests/` —— runtime 单测（node:test）+ pattern 格式校验（CI 可跑）；真机 doctor 进不了 CI，靠贡献者附输出；`tests/runtime/fixtures/` 有假 CDP 服务端（HTTP + WebSocket），CLI 级测试不需要真 app
 - `docs/` —— pattern-spec、security-notes、adr/（架构决策记录，提议→拍板→已采纳）
 
 ## 工作约定

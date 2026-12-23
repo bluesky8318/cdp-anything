@@ -2,7 +2,7 @@
 name: cdp-anything
 description: >
   操作 Chromium 内核软件（Electron 桌面 app 与浏览器）时使用：经 CDP 直接读写 UI、执行 JS、
-  真实手势点击、截图验证。触发场景：要求操作桌面应用界面（如小豆芽、小米云服务、豆包、ZCode 等
+  真实手势点击、截图验证。触发场景：要求操作桌面应用界面（如小豆芽、小米云服务、豆包、ZCode、Figma 等
   无官方 CLI 的 app）、给豆包 / ZCode / WorkBuddy 这类桌面 agent 派任务并取回结果、为无 API 的
   软件做流程自动化、或提到 cdpa / CDP / remote-debugging。
   浏览器任务优先直接用 web-access skill；需要与桌面 app 同一套入口时才用本 skill 的浏览器后端。
@@ -49,13 +49,14 @@ node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} �
 - **版本变了要重验**：launch 与 doctor 会把已安装版本和 pattern 的 `verified_app_version` 比对并提示——不一致时先 doctor、再按 pattern 里的语义操作重验，别直接信任旧经验
 - **给 agent 派任务先报备**：豆包 / ZCode / WorkBuddy 这类 app 本身就是 agent——发送就是派任务，会消耗用户的额度并在用户的账号里留下记录；每次把要发的任务文本告诉用户后再发，用户正在运行的任务不要打断
 - **stop 必收尾**：launch 起的会话结束前 `cdpa.mjs stop <app>` 还原正常启动；attach 的只需断开
+- **窗口被挡住时页面不推进**：app 的窗口被别的窗口完全挡住时，页面是 hidden、只在可见时推进的加载会卡住（实测 Figma 的文件编辑器、首页搜索）。不要 activate、不要抢焦点——对那个 target 跑 `cdpa.mjs wake`（`--wait-until '<条件>'` 等加载完成，或后台 `--hold <ms>` 保持）
 
 ## 工作流
 
 1. **确定对象**：桌面 app → 读 `patterns/app_<app>.md`（本地 `~/.cdp-anything/patterns/` 优先于内置，同名覆盖）；网页 → `patterns/site_<domain>.md`
 2. **进入会话**：已注册的用 `cdpa.mjs use <app>`（或单次 `--app <app>`）；其余 attach / launch（按纪律）
 3. **看再动**：`cdpa.mjs targets` 认主窗口（★ = 省略 `--target` 时默认落在的窗口，来自 pattern 的 `default_target`）→ `eval` 查 DOM/状态 → 再决定动作；先探查后变更
-4. **组合原子操作**：eval / click / clickAt（真实手势）/ type / key / scroll / screenshot / ax / frames——语义对照见 `references/cdp-ops.md`；选择器除 CSS 外可用 `text=可见文本`（哈希类名、无 class 的按钮用这个）
+4. **组合原子操作**：eval / click / clickAt（真实手势）/ type / key / scroll / screenshot / ax / frames / wake——语义对照见 `references/cdp-ops.md`；选择器除 CSS 外可用 `text=可见文本`（哈希类名、无 class 的按钮用这个）
 5. **验证结果**：每个动作后用 eval 断言或截图确认，「命令没报错」不是成功标准
 6. **回写经验**：发现新的可用模式或踩坑 → 更新对应 pattern（只写验证过的事实，标注日期与版本）；pattern 操作失败时回退通用模式，修好后回写
 
@@ -85,6 +86,11 @@ node "$CDPA" attach 9223 --app myapp && node "$CDPA" eval --target <id> 'documen
 # 没开调试口的桌面 app：launch 会先向用户确认，再带参数冷启动；用完 stop 还原
 node "$CDPA" launch doubao && node "$CDPA" doctor doubao
 node "$CDPA" stop doubao
+
+# 只认调试管道的 app（Figma）：launch 走管道桥接；窗口被挡住时页面不渲染，先 wake（后台保持）再截图
+node "$CDPA" launch figma && node "$CDPA" doctor figma
+node "$CDPA" wake --hold 5000 & node "$CDPA" screenshot -o /tmp/figma.png
+node "$CDPA" stop figma
 
 node "$CDPA" screenshot -o /tmp/verify.png   # 用截图/eval 断言验证结果，不是「没报错就算成」
 ```

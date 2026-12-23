@@ -23,3 +23,8 @@
 | launch / stop 开头打印「⚠ 已安装版本 … pattern 验证过的是 …」 | app 自动升级了 | `cdpa.mjs doctor <app>` 看检查点与版本行；全绿也要把 pattern 里的语义操作挑关键的重验，再更新 `verified_app_version` |
 | 对 app 进程发 SIGTERM 后窗口关了、进程还在 | 这个 app 不响应 SIGTERM（实测 WorkBuddy） | cdpa 的 launch / stop 会先走 CDP `Browser.close` 与 Apple Event quit；手动处理用 `osascript -e 'tell application id "<bundle id>" to quit'`，不要 `kill -9` |
 | stop 之后立刻 launch，报「调试端口没有就绪」 | 恢复启动的实例还没起来，新实例输掉单实例锁竞争后退出 | 等 stop 报告恢复（或「没等到进程」）后再操作；先 `cdpa.mjs apps` 确认状态 |
+| launch 成功、端口在线，页面却一直停在「Loading」/ 骨架屏，`eval document.visibilityState` 是 hidden | 窗口被别的窗口完全挡住（macOS）：页面不渲染、rAF 不触发，只在可见时推进的加载卡住（实测 Figma 126.13.7 的文件编辑器与首页搜索） | 不抢焦点。对那个 target 跑 `cdpa.mjs wake --wait-until '<加载完成的条件>'`；首页类操作在后台挂 `cdpa.mjs wake --hold <ms>` 再做。会话断开后页面回到 hidden，已经加载完的不回退 |
+| `eval` / 自己写的勘察脚本对某个 target 永不返回 | 有的 target 不回应 Runtime.evaluate（实测 Figma 126.13.7 的无标题 page） | 不要对无标题的 target 求值；勘察脚本每一步都带超时。cdpa 选 target 时的探测（过滤器 / 量视口）已内置 1.5 秒上限，不会因此挂住 |
+| 报「默认 target 选不出来：N 个 target 匹配「…」，但没有一个满足 pattern 的 default_target_filter」 | 匹配 `default_target` 的 target 在，但默认视图还没加载出来（或已关闭） | 等几秒重试（窗口被挡住时先 `wake`）；`cdpa.mjs targets` 看现在有哪些；显式 `--target` 不经过滤器，由调用方自己负责 |
+| 省略 --target 报「有歧义：…但没有一个可见」或「…视口一样大」 | pattern 声明了 `target_tiebreak: viewport`，匹配到的却都不可见 / 一样大（如 Figma 打开文件后首页视图与文件标签都是 1400×862） | 用 `--target <id>` 或 url 片段明确指定；能稳定复现时由 pattern 作者补 `default_target_filter` |
+| launch 等满 20 秒报端口没就绪，app 明明起来了，日志里什么都没有（Figma） | app 静默丢弃了 `--remote-debugging-port`（Figma 126.1.2 起），只认 `--remote-debugging-pipe` | pattern 写 `transport: pipe`（launch 走管道桥接）；别的 app 先查它的主进程代码剥了哪些开关，如实记录，不硬绕 |
