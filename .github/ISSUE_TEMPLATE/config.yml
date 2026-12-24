@@ -1,5 +1,2 @@
-blank_issues_enabled: false
-contact_links:
-  - name: 使用问题
-    url: https://github.com/bluesky8318/cdp-anything/discussions
-    about: 用法讨论请到 Discussions
+blank_issues_enabled: true
+# 没有开 Discussions：使用问题、想法可以直接开空白 issue；缺陷与「想要某个 app 的 pattern」走上面的模板
