@@ -272,8 +272,9 @@ test('stop：attach 会话零侵入——只清会话记录，不结束进程、
 });
 
 test('stop：结束调试实例（会话 pid + 同可执行文件的进程，去重）后，darwin 上用 open -g 后台恢复正常启动并清会话', async () => {
-  const { deps, calls } = harness({ instances: () => [4242, 5000] });
-  L.writeSession({ mode: 'launch', port: 9403, app: 'demo', pid: 4242, binary: BIN });
+  // 走的是 darwin 的 open 路径：平台与可执行文件都显式指定，不依赖宿主是什么系统
+  const { deps, calls } = harness({ platform: 'darwin', instances: () => [4242, 5000] });
+  L.writeSession({ mode: 'launch', port: 9403, app: 'demo', pid: 4242, binary: BIN_MAC });
   const r = await L.stop(L.readSession(), deps);
   assert.deepEqual(calls.terminate, [{ name: '调试实例', pids: [4242, 5000] }]);
   assert.deepEqual(calls.log, ['terminate', 'spawn']);
@@ -331,8 +332,8 @@ test('requestCdpClose：连上浏览器级端点后只发一条 Browser.close，
 });
 
 test('stop：CDP 请退成功且进程随之退出 → 不发信号，直接恢复正常启动（2026-12-23 实测 WorkBuddy：SIGTERM 退不掉、Browser.close 0.5 秒内退）', async () => {
-  const { deps, calls } = harness({ instances: () => [4242, 5000] });
-  L.writeSession({ mode: 'launch', port: 9334, app: 'demo', pid: 4242, binary: BIN });
+  const { deps, calls } = harness({ platform: 'darwin', instances: () => [4242, 5000] });
+  L.writeSession({ mode: 'launch', port: 9334, app: 'demo', pid: 4242, binary: BIN_MAC });
   const r = await L.stop(L.readSession(), { ...deps, cdpClose: async (port) => port === 9334, isAlive: () => false, closeWaitMs: 3000 });
   assert.deepEqual(calls.terminate, [], '自己退了就不该发信号');
   assert.deepEqual(calls.log, ['spawn']);

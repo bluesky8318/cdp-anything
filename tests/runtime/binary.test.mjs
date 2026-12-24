@@ -13,11 +13,12 @@ test('frontmatter：无引号数组（规范示例写法）→ 数组；单元�
     '---',
     'app: demo',
     'binary:',
-    `  ${KEY}: [/Applications/Demo.app/Contents/MacOS/Demo]`,
+    // 解析与宿主平台无关：键名写死 darwin，在 linux 宿主上才不会和下一行的 linux: 重名
+    '  darwin: [/Applications/Demo.app/Contents/MacOS/Demo]',
     '  linux: [/opt/demo/demo, /usr/bin/demo]',
     '---',
   ].join('\n'));
-  assert.deepEqual(meta.binary[KEY], ['/Applications/Demo.app/Contents/MacOS/Demo']);
+  assert.deepEqual(meta.binary.darwin, ['/Applications/Demo.app/Contents/MacOS/Demo']);
   assert.deepEqual(meta.binary.linux, ['/opt/demo/demo', '/usr/bin/demo']);
 });
 

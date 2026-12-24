@@ -28,7 +28,8 @@ const freePort = async () => {
   return port;
 };
 const PORT = await freePort();
-const pattern = (extra = {}) => ({ name: 'demo', source: 'test', meta: { app: 'demo', port: PORT, default_target: 'Demo', binary: { darwin: [BIN] }, transport: 'pipe', ...extra } });
+// resolveBinary 按宿主平台取候选（不认 launch 注入的 platform）：三个平台键指向同一个真实文件，用例在哪个宿主上都跑得通
+const pattern = (extra = {}) => ({ name: 'demo', source: 'test', meta: { app: 'demo', port: PORT, default_target: 'Demo', binary: { darwin: [BIN], linux: [BIN], win: [BIN] }, transport: 'pipe', ...extra } });
 const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, unref() {} });
 const baseDeps = (spawnFn) => ({
   yes: true,
