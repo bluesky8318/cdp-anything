@@ -8,8 +8,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       # 写法必须与 AGENTS.md / CONTRIBUTING.md / README 里的一致：Node 22–24 的 test runner 不认目录参数（会当成文件路径，报 Cannot find module），只能用 glob
