@@ -61,7 +61,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | 豆包 | `doubao` | 派发任务、等完成、读回复、运行中停止、切换会话 | 2.40.20 | 对话模式；agent 类，发送消耗额度 |
 | ZCode | `zcode` | 派发任务、排队、停止、读回复 | 4.2.1 | agent 类，发送消耗额度 |
 | WorkBuddy AI（国际版） | `workbuddy-ai` | 派发任务、等完成、读回复、运行中停止、切换会话 | 5.12.5 | agent 类，发送消耗额度 |
-| WorkBuddy（国内版） | `workbuddy` | 同上（在 5.13.2 上验证过） | 5.13.2 | **5.14.0 起厂商剥离了命令行调试开关**，只在 `NODE_ENV=development` 下保留——pattern 用 `launch_env` 打开调试口；调试实例是另一套登录态，要单独登录一次，登录后的操作重验进行中。见 pattern |
+| WorkBuddy（国内版） | `workbuddy` | 同上（在 5.14.0 开发态上验证过） | 5.14.0 | **5.14.0 起厂商剥离了命令行调试开关**，只在 `NODE_ENV=development` 下保留——pattern 用 `launch_env` 打开调试口；调试实例是另一套登录态，第一次 launch 后要在里面登录一次（之后不用）。见 pattern |
 | Figma | `figma` | 读首页状态、首页搜索、打开文件并截图、关标签（全部只读） | 126.13.7 | 只认 `--remote-debugging-pipe`（`transport: pipe`，只能 launch）；窗口被挡住时要先 `wake`；不收录任何写入操作 |
 | Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
 

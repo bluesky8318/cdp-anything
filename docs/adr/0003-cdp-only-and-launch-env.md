@@ -8,7 +8,7 @@
 ## 背景：两个在新版本上打不开调试口的 app
 
 1. **小米互联服务（超级小爱）4.0.5。** 打包版启动早期（asar 里的 `dist-electron/quickLock.js`）无条件检查 `process.argv` 与 `process.execArgv`：出现 `--remote-debugging-port` / `--remote-debugging-pipe` / `--inspect` / `--inspect-brk` / `--inspect-wait`（含 `=` 形式）就打印 `[security] Debugging switches are unavailable in packaged applications.` 并 `app.exit(1)`，同时强制 `NODE_ENV=production`、删 `NODE_OPTIONS`；Electron fuse 关掉 NodeOptionsEnv / NodeCliInspectArguments。2026-12-23 真机 `launch` 复现（秒退、端口永远不通）；2026-12-24 读代码确认条件只有 `app.isPackaged`，没有环境变量例外。此前的设想是「CDP 走不通就退到系统级无障碍树」。
-2. **WorkBuddy 国内版 5.14.0。** 2026-12-23 自动升级后 `cdpa.mjs launch` 起不来调试口，当时记为「不适用」。2026-12-24 读 asar 里的 `main/index.js`：`applyCliCommandLineSwitches` 只在「没开 office devtools、也不是 dev-env 切换构建」时剥离调试开关，而 `isOfficeDevToolsEnabled()` 在 `NODE_ENV=development` 下为真——厂商自己留了口子。代价：`getWorkbuddyAuthenticationConfiguration` 在 `NODE_ENV=development` 时给 authentication.id 加 `-dev` 后缀，调试实例是另一套登录态，要先登录一次；右上角多一块开发态性能浮层。2026-12-24 真机验证：带 `NODE_ENV=development` 的 launch 调试口正常，停在登录页。
+2. **WorkBuddy 国内版 5.14.0。** 2026-12-23 自动升级后 `cdpa.mjs launch` 起不来调试口，当时记为「不适用」。2026-12-24 读 asar 里的 `main/index.js`：`applyCliCommandLineSwitches` 只在「没开 office devtools、也不是 dev-env 切换构建」时剥离调试开关，而 `isOfficeDevToolsEnabled()` 在 `NODE_ENV=development` 下为真——厂商自己留了口子。代价：`getWorkbuddyAuthenticationConfiguration` 在 `NODE_ENV=development` 时给 authentication.id 加 `-dev` 后缀，调试实例是另一套登录态，要先登录一次；右上角多一块开发态性能浮层。2026-12-24 真机验证：带 `NODE_ENV=development` 的 launch 调试口正常，停在登录页；用户在调试实例里登录后，pattern 的全部语义操作在 5.14.0 上重验通过（登录态存在磁盘上，之后 stop → launch 不用再登录），`verified_app_version` 更新为 5.14.0。
 
 两件事指向同一个问题：打不开调试口时，本仓库该怎么表态。一个软件「有没有办法操作」与「本仓库支不支持」要分开——本仓库的回答只有一个通道。
 

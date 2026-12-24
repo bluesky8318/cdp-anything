@@ -20,7 +20,7 @@
       "updated": "2026-12-23"
     },
     { "name": "doubao", "port": 9333, "verified_app_version": "2.40.20", "updated": "2026-12-23" },
-    { "name": "workbuddy", "port": 9334, "verified_app_version": "5.13.2", "updated": "2026-12-23" },
+    { "name": "workbuddy", "port": 9334, "verified_app_version": "5.14.0", "updated": "2026-12-24" },
     { "name": "workbuddy-ai", "port": 9335, "verified_app_version": "5.12.5", "updated": "2026-12-23" },
     { "name": "zcode", "port": 9336, "verified_app_version": "4.2.1", "updated": "2026-12-23" },
     { "name": "micloud", "port": 9338, "verified_app_version": "3.0.2", "updated": "2026-12-23" },
