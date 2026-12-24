@@ -21,7 +21,7 @@
 
 ## 贡献 runtime / skill / 文档
 
-- 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test tests/runtime/ tests/patterns/` 全绿；涉及真实 app 的验证连真机，缺失即失败；web-access 是强依赖，涉及它的行为改动要有测试
+- 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` 全绿；涉及真实 app 的验证连真机，缺失即失败；web-access 是强依赖，涉及它的行为改动要有测试
 - 提交信息：英文 conventional commits
 
 ## 报告问题

@@ -28,7 +28,7 @@
 
 ## 工作约定
 
-- 开发：改完即生效（入口 `node scripts/cdpa.mjs <命令>`）；测试 `node --test tests/runtime/ tests/patterns/`；pattern 格式校验在 `tests/patterns/`。
+- 开发：改完即生效（入口 `node scripts/cdpa.mjs <命令>`）；测试 `node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'`（Node 22–24 的 test runner 不认目录参数，只能用 glob；写法与 `.github/workflows/ci.yml` 保持一致）；pattern 格式校验在 `tests/patterns/`。
 - 提交：英文 conventional commits。版本号只改 `scripts/version.mjs` 与 `SKILL.md` 的 metadata.version（两处一致），提交信息 `chore(release): vX.Y.Z`；不发 npm。
 - pattern PR：必须附本地 `cdpa.mjs doctor <app>` 全绿输出 + app 版本号；不出现个人用户名/家目录/账号（binary 路径写平台惯例候选数组，darwin/linux/windows 分列）。
 - 闭源商业 app 的 pattern：README 与 SECURITY 声明适用（仅供自动化自己的设备与账号），敏感 app 默认只读操作。

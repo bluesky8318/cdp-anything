@@ -87,7 +87,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | `references/` | 按需加载：命令速查、生命周期、pattern 纪律、discover 清单、故障排查 |
 | `templates/` | 新 pattern 骨架 |
 | `docs/` | pattern 规范、安全说明、架构决策记录（ADR） |
-| `tests/` | 单测：`node --test tests/runtime/ tests/patterns/` |
+| `tests/` | 单测：`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` |
 
 配置目录 `~/.cdp-anything/`：`registry.json`（用户注册表）、`session.json`（当前会话）、`patterns/`（本地 pattern，同名优先于内置）、`discover/`（采集草稿）、`pipe-<app>.log`（管道桥接进程的日志）。`CDPA_HOME` 可整体换位置。
 

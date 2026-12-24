@@ -12,5 +12,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # 写法必须与 AGENTS.md / CONTRIBUTING.md / README 里的一致：Node 22–24 的 test runner 不认目录参数（会当成文件路径，报 Cannot find module），只能用 glob
       - name: 单测 + pattern 格式校验（仓库是纯 skill，无 package.json；真机 doctor 进不了 CI）
-        run: node --test tests/runtime/ tests/patterns/
+        run: node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'
