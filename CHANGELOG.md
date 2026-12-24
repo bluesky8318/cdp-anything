@@ -4,7 +4,28 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### 新增
+
+- pattern 字段 `launch_env`：`launch` 时按 pattern 注入环境变量，只对这次调试实例生效，确认文案里会点名。用途是厂商自己留的环境变量条件——这仍算 CDP 通路。
+- 「只走 CDP」定为铁律（[ADR-0003](docs/adr/0003-cdp-only-and-launch-env.md)）：打不开调试口的软件就是不支持，登记在 `patterns/registry.json` 的 `unsupported`（`apps` 会列出，`use` 直接报不支持），不引入无障碍树等旁路通道。首个条目：小米互联服务（超级小爱）4.0.5。
+- `CHANGELOG.md`；版本号（`scripts/version.mjs`、`SKILL.md`、CHANGELOG）三处一致由测试守住。
+
+### 变更
+
+- WorkBuddy（国内版）在 5.14.0 上重新验证：厂商从 5.14.0 起剥离命令行调试开关，现在经 `launch_env`（`NODE_ENV=development`）打开调试口。开发态是另一套登录态，第一次 launch 后要登录一次，页面右上有性能浮层。
+
+### 修复
+
+- CI 自首个提交起没有真正跑过测试：Node 22–24 的 test runner 不认目录参数，测试命令改成 glob 写法；6 个依赖宿主平台的用例改成平台无关。`actions/checkout` / `actions/setup-node` 升到 v6。
+
+### 流程
+
+- `main` 由规则集保护：所有改动（包括维护者）经 PR 合入，CI 通过才能合并；新增 PR 模板与空白 issue 入口。
+
 ## [0.3.0] - 2026-12-24
+
 
 ### 新增
 
@@ -31,3 +52,7 @@
 - 第一批真机 pattern：小豆芽（自己开调试口，永不 launch）、Chrome（经 web-access）。
 
 0.1.0 是最初的 npm 包形态（注册表、端口分配、smart launch），已被 0.2.0 取代。
+
+[Unreleased]: https://github.com/bluesky8318/cdp-anything/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.2.0...v0.3.0
