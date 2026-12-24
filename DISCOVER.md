@@ -49,7 +49,7 @@
 ### 阶段 6 · 固化
 
 - 把「后续操作的前提」写成 check 检查点块（\`\`\`check 围栏：eval 表达式 + 期望值），如主窗口存活、核心容器存在
-- frontmatter 填全：binary、port、verified_app_version、targets_topology（多窗口加 default_target；多视图加 default_target_filter / target_tiebreak；只认管道的加 transport: pipe）
+- frontmatter 填全：binary、port、verified_app_version、targets_topology（多窗口加 default_target；多视图加 default_target_filter / target_tiebreak；只认管道的加 transport: pipe；厂商只在特定环境变量下才保留调试开关的加 launch_env）
 
 ### 阶段 7 · 验收
 

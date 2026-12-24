@@ -39,8 +39,41 @@ export function validateAppPattern(file, { enforceName = true } = {}) {
       }
     }
   }
+  if (meta.launch_env !== undefined) {
+    if (typeof meta.launch_env !== 'object' || meta.launch_env === null || Array.isArray(meta.launch_env) || Object.keys(meta.launch_env).length === 0) {
+      errors.push('launch_env 若声明必须是非空映射（环境变量名: 非空字符串），如 NODE_ENV: development');
+    } else {
+      if (meta.attach_only === true || isBrowser) errors.push('attach_only / 浏览器型的 pattern 永不 launch，不该声明 launch_env');
+      try {
+        launchExtraEnv(meta); // 规则只有这一份（见文件末尾）
+      } catch (err) {
+        errors.push(err.message);
+      }
+    }
+  }
   const checks = parseChecks(body);
   if (checks.length === 0) errors.push('没有任何 check 检查点');
   for (const c of checks) if (!c.eval) errors.push(`检查点 ${c.name} 缺 eval`);
   return { ok: errors.length === 0, errors, meta, checks };
+}
+
+// pattern 的 launch_env → launch 时额外注入的环境变量（没声明返回 {}）。有的 app 只在特定环境变量下才保留调试开关
+// （2026-12-24 实测 WorkBuddy 国内版 5.14.0：打包版只在 NODE_ENV=development 下不剥离），这类 app 用它声明启动环境。
+// 规则：键必须是合法的环境变量名；值必须是非空字符串（frontmatter 里数字要加引号）；不能是 cdpa 启动 app 时一律去掉的
+// ELECTRON_RUN_AS_NODE / NODE_OPTIONS。NODE_ENV 不在禁止之列——launchEnv() 先把它从继承的环境里去掉，这里再按 pattern 显式加回来。
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const FORBIDDEN_LAUNCH_ENV = new Set(['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']);
+export function launchExtraEnv(meta) {
+  if (meta?.launch_env === undefined || meta?.launch_env === null) return {};
+  if (typeof meta.launch_env !== 'object' || Array.isArray(meta.launch_env)) {
+    throw new Error('pattern 的 launch_env 必须是「环境变量名: 值」的映射（值是非空字符串）');
+  }
+  const out = {};
+  for (const [key, value] of Object.entries(meta.launch_env)) {
+    if (!ENV_NAME_RE.test(key)) throw new Error(`launch_env 的键不是合法的环境变量名：${key}`);
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`launch_env.${key} 的值必须是非空字符串`);
+    if (FORBIDDEN_LAUNCH_ENV.has(key)) throw new Error(`launch_env 不能设置 ${key}（cdpa 启动 app 时一律去掉它）`);
+    out[key] = value;
+  }
+  return out;
 }

@@ -12,7 +12,7 @@
 2. **真实软件是硬依赖**：涉及真实 app 的验证必须连真机，缺失即失败（fail loudly），不做静默降级、不 mock 结果冒充验证。
 3. **不信 exit 0**：每个语义操作必须带可程序化判断的成功标准；doctor 输出 n/n passed。
 4. **pattern 只写验证过的事实**：没真机验证的内容不进 patterns/；每条语义操作带发现日期与 app 版本。
-5. **launch 从严**：`launch` 会完全退出正在用的 app 再注入调试参数重启——实现上必须在执行前明确输出将受影响的应用并等待确认（`--yes` 跳过仅限 CI/脚本场景）。浏览器（`attach_only: true` 的 pattern）永不 launch。
+5. **launch 从严**：`launch` 会完全退出正在用的 app 再注入调试参数重启——实现上必须在执行前明确输出将受影响的应用并等待确认（`--yes` 跳过仅限 CI/脚本场景）。浏览器（`attach_only: true` 的 pattern）永不 launch。pattern 的 `launch_env`（launch 时注入的环境变量）必须在确认文案里点名，只写真机验证过副作用的变量（如开发态换了一套登录态）。
 6. **中文**：文档、注释、提交说明外的交互一律中文；commit message 用英文 conventional commits（`feat:` `fix:` `docs:` `chore:` `test:`）。
 7. **只面向 agent**：仓库根目录就是 skill（照 web-access 形态），不提供 npm 包与全局命令；入口是 `node <skill>/scripts/cdpa.mjs <命令>`，文档与脚本提示里写作 `cdpa.mjs <命令>`。
 

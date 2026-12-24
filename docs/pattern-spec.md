@@ -87,6 +87,7 @@ expect: true
 | `default_target_filter` | 可选（须与 `default_target` 一起写） | JS 表达式，在匹配 `default_target` 的每个 target 里求值，只有严格为 true 的才能成为默认 target——同一个 url / title 下有多种视图的 app 用它指明默认视图（如 Figma 首页视图的 `!!document.querySelector('[data-testid=file-browser-desktop-header]')`）。只对 `default_target` 生效，显式 `--target` 不过滤；一个都不满足时报「默认 target 选不出来」（默认视图还没加载出来或已关），不落到别的 target。launch 也用它判就绪：默认视图真加载出来才算 launch 成功 |
 | `target_tiebreak` | 可选 | 目前只认 `viewport`：匹配到多个（过滤之后仍是多个）时逐个量视口面积（各约 1.5 秒上限），取最大的可见 page；都不可见或一样大仍然报歧义。不写则歧义照旧报错 |
 | `transport` | 可选 | `pipe`：app 不认 `--remote-debugging-port`、只认 `--remote-debugging-pipe` 时写（如 Figma 126.13.7）。launch 由桥接进程（`scripts/pipedaemon.mjs`）spawn app 并持有管道，在注册端口（只听 127.0.0.1）上模拟 DevTools 端点，其余命令照常。管道只能在进程启动时继承 → 只能 launch，不能与 `attach_only` 同写 |
+| `launch_env` | 可选（不能与 `attach_only` 同写） | 环境变量名 → 非空字符串的映射（值要加引号），launch 时注入到 app 的启动环境，覆盖在净化过的环境之上；`ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS` 不允许。用于厂商只在特定环境下才保留调试开关的 app（2026-12-24 实测 WorkBuddy 国内版 5.14.0：打包版只在 `NODE_ENV=development` 下不剥离）。只对这次调试实例生效：确认文案点名注入了什么，`stop` 的恢复启动不带，会话里记为 `launch_env` |
 
 ### 语义操作与检查点
 

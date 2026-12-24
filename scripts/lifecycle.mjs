@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { listTargets, pickTarget, pickTargetRanked, probeVersion } from './cdp.mjs';
 import { resolveBinary } from './pattern.mjs';
+import { launchExtraEnv } from './validate.mjs';
 import { isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
 import { CONFIG_DIR, SESSION_FILE } from './paths.mjs';
 
@@ -40,7 +41,9 @@ export async function attach(port, { appName = null } = {}) {
 // 启动桌面 app 时不让它继承的环境变量。agent 常跑在 Electron 类软件的内嵌终端里，shell 环境带着
 // ELECTRON_RUN_AS_NODE=1；macOS 的 open 与直接 exec 都会把它原样传给被启动的 app，Electron 应用于是以 Node 模式启动，
 // 报 `bad option: --remote-debugging-port=…` 后退出（2026-12-23 实测 WorkBuddy 5.13.2）。NODE_OPTIONS 同理。
-export const STRIPPED_ENV = ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS'];
+// NODE_ENV 也去掉：开发 shell 里常全局设着 NODE_ENV=development，不少 app 据此切换后端环境与登录态存储；需要它的 app 由 pattern 的
+// launch_env 显式声明（2026-12-24 实测 WorkBuddy 国内版 5.14.0：打包版只在这个变量下才保留调试开关）。
+export const STRIPPED_ENV = ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_ENV'];
 
 export function launchEnv(base = process.env) {
   const env = { ...base };
@@ -209,8 +212,9 @@ function fireAndForget(child) {
 //     直接 exec 的话 macOS 会把权限归属算到启动它的进程头上。-n 新实例，-g 不抢前台；stdout / stderr 落到临时日志供失败时取证
 //   - 其他情况 → 直接 spawn（自成进程组：发出它的终端关闭不会把它带走）
 // 返回 { via, child, errLog }
-function startApp(binary, port, { name, platform = process.platform, env = launchEnv(), spawnFn = spawn, transport = null, node = null }) {
-  if (transport === 'pipe') return startPipeApp(binary, port, { name, env, spawnFn, node: node ?? daemonNode() });
+function startApp(binary, port, { name, platform = process.platform, env = launchEnv(), extraEnv = {}, spawnFn = spawn, transport = null, node = null }) {
+  const merged = { ...env, ...extraEnv }; // pattern 的 launch_env 覆盖在净化过的环境之上；stop 的恢复启动不带它
+  if (transport === 'pipe') return startPipeApp(binary, port, { name, env: merged, spawnFn, node: node ?? daemonNode() });
   const args = [`--remote-debugging-port=${port}`];
   const bundle = bundleOf(binary);
   if (platform === 'darwin' && bundle) {
@@ -220,10 +224,10 @@ function startApp(binary, port, { name, platform = process.platform, env = launc
       fs.rmSync(f, { force: true });
       fs.writeFileSync(f, '', { mode: 0o600 }); // 预建：open 不会替我们收紧权限，日志里可能有 app 的敏感输出
     }
-    fireAndForget(spawnFn('open', ['-n', '-g', '-a', bundle, '--stdout', out, '--stderr', err, '--args', ...args], { stdio: 'ignore', env }));
+    fireAndForget(spawnFn('open', ['-n', '-g', '-a', bundle, '--stdout', out, '--stderr', err, '--args', ...args], { stdio: 'ignore', env: merged }));
     return { via: 'open', child: null, errLog: err };
   }
-  return { via: 'spawn', child: spawnFn(binary, args, { stdio: 'ignore', detached: true, env }), errLog: null };
+  return { via: 'spawn', child: spawnFn(binary, args, { stdio: 'ignore', detached: true, env: merged }), errLog: null };
 }
 
 // ---------- transport: pipe（Figma 126.1.2 起静默丢弃 --remote-debugging-port，只认 --remote-debugging-pipe） ----------
@@ -326,6 +330,11 @@ export async function launch(pattern, {
   }
   const preferred = Number(pattern.meta.port);
   const binary = resolveBinary(pattern.meta);
+  // pattern 的 launch_env：确认之前先解析——声明不合法就动手前报错
+  const extraEnv = launchExtraEnv(pattern.meta);
+  const envNote = Object.keys(extraEnv).length > 0
+    ? `\n启动时按 pattern 的 launch_env 注入环境变量：${Object.entries(extraEnv).map(([k, v]) => `${k}=${v}`).join('、')}（只对这次调试实例生效；app 在这个环境下的行为可能与平时不同，以 pattern 的记录为准；stop 后的正常启动不带）。`
+    : '';
   const warn = versionWarning(name, versionOf(pattern.meta, { platform }), pattern.meta.verified_app_version);
   if (warn) console.error(`${warn}launch 后先 cdpa.mjs doctor ${name}，红了按 pattern-discipline 回写。`);
 
@@ -353,8 +362,8 @@ export async function launch(pattern, {
   if (!yes) {
     const ok = await confirmFn(
       running.length > 0
-        ? `「${name}」正在运行（pid: ${running.join(', ')}）但未开调试端口。\nlaunch 会先完全退出它（未保存状态可能丢失），再以调试端口 ${port} 冷启动。\n继续？[y/N] `
-        : `「${name}」当前未运行。将以调试端口 ${port} 启动它。\n继续？[y/N] `
+        ? `「${name}」正在运行（pid: ${running.join(', ')}）但未开调试端口。\nlaunch 会先完全退出它（未保存状态可能丢失），再以调试端口 ${port} 冷启动。${envNote}\n继续？[y/N] `
+        : `「${name}」当前未运行。将以调试端口 ${port} 启动它。${envNote}\n继续？[y/N] `
     );
     if (!ok) throw new Error('用户取消 launch。');
   }
@@ -366,7 +375,7 @@ export async function launch(pattern, {
   }
 
   const transport = pattern.meta.transport === 'pipe' ? 'pipe' : null;
-  const started = startApp(binary, port, { name, platform, env: launchEnv(env), spawnFn, transport });
+  const started = startApp(binary, port, { name, platform, env: launchEnv(env), extraEnv, spawnFn, transport });
   const version = await waitReady(name, port, { child: started.child, errLog: started.errLog, probe, timeoutMs: readyTimeoutMs, transport });
   started.child?.unref?.(); // 不拖住 CLI 退出
   const targetReady = await waitTargetReady(port, pattern.meta.default_target, {
@@ -381,6 +390,7 @@ export async function launch(pattern, {
   const session = {
     mode: 'launch', port, app: name, pid, startedAt: new Date().toISOString(), binary, browser: version.Browser ?? '', via: started.via,
     ...(transport ? { transport } : {}), // pipe：pid 是桥接进程，app 是它的子进程
+    ...(Object.keys(extraEnv).length > 0 ? { launch_env: extraEnv } : {}), // 这次调试实例是在哪些环境变量下起来的
   };
   writeSession(session);
   return { ...session, drifted, targetReady };

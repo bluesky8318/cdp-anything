@@ -12,6 +12,7 @@ CDP 端口（`--remote-debugging-port`）开启期间，**本机任意进程**�
 - **attach 不改进程**：只连接既有实例，断连即止
 - **launch 从严**：执行前输出将退出的应用并等待确认
 - **浏览器 attach-only**：Chrome 是日常环境，cdpa 永不对它 launch
+- **launch_env 点名**：pattern 声明的环境变量在确认文案里列出，只注入调试实例；副作用（如开发态换一套登录态）必须在 pattern 里如实记录
 
 ## Chrome 的特殊限制
 

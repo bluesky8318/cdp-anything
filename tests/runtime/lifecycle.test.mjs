@@ -173,6 +173,43 @@ test('launch：当前未运行 → 直接 spawn 可执行文件（detached），
   assert.equal(readJson(SESSION_FILE).port, port);
 });
 
+test('launchEnv 也去掉 NODE_ENV（开发 shell 里常全局设着），其余保留', () => {
+  const base = { PATH: '/usr/bin', NODE_ENV: 'development', HOME: '/Users/t' };
+  assert.deepEqual(L.launchEnv(base), { PATH: '/usr/bin', HOME: '/Users/t' });
+  assert.equal(base.NODE_ENV, 'development'); // 不改原对象
+});
+
+test('launch_env：pattern 声明的环境变量注入启动命令并在确认文案里点名；会话记下；stop 的恢复启动不带', async () => {
+  const port = await freeRangePort();
+  const prompts = [];
+  const { deps, calls } = harness({
+    platform: 'linux',
+    instances: () => [],
+    env: { PATH: '/usr/bin', NODE_ENV: 'development' }, // 继承的环境里就有它：净化时去掉，再按 pattern 显式加回来
+    confirmFn: async (msg) => { prompts.push(msg); return true; },
+  });
+  const s = await L.launch(makePattern(port, { launch_env: { NODE_ENV: 'development', WORKBUDDY_REMOTE_DEBUGGING_PORT: '9334' } }), deps);
+  assert.deepEqual(calls.spawn[0].opts.env, { PATH: '/usr/bin', NODE_ENV: 'development', WORKBUDDY_REMOTE_DEBUGGING_PORT: '9334' });
+  assert.match(prompts[0], /launch_env 注入环境变量：NODE_ENV=development、WORKBUDDY_REMOTE_DEBUGGING_PORT=9334/);
+  assert.match(prompts[0], /stop 后的正常启动不带/);
+  assert.deepEqual(s.launch_env, { NODE_ENV: 'development', WORKBUDDY_REMOTE_DEBUGGING_PORT: '9334' });
+  assert.deepEqual(readJson(SESSION_FILE).launch_env, { NODE_ENV: 'development', WORKBUDDY_REMOTE_DEBUGGING_PORT: '9334' });
+  const r = await L.stop(L.readSession(), deps); // 恢复正常启动：回到平时的方式，不带这些变量
+  assert.equal(r.relaunched, true);
+  assert.deepEqual(calls.spawn[1].opts.env, { PATH: '/usr/bin' });
+});
+
+test('launch_env：没声明时继承来的 NODE_ENV 也被去掉，会话里没有 launch_env；声明不合法 → 动手前就报错', async () => {
+  const { deps, calls } = harness({ platform: 'linux', instances: () => [], env: { PATH: '/usr/bin', NODE_ENV: 'development' } });
+  const s = await L.launch(makePattern(await freeRangePort()), deps);
+  assert.deepEqual(calls.spawn[0].opts.env, { PATH: '/usr/bin' });
+  assert.equal('launch_env' in s, false);
+  assert.equal('launch_env' in readJson(SESSION_FILE), false);
+  const bad = harness({ platform: 'linux', instances: () => [] });
+  await assert.rejects(L.launch(makePattern(await freeRangePort(), { launch_env: { NODE_ENV: '' } }), bad.deps), /launch_env\.NODE_ENV 的值必须是非空字符串/);
+  assert.deepEqual(bad.calls.log, []); // 没确认、没启动、没动任何进程
+});
+
 test('launch：用户不确认 → 抛「用户取消 launch」，旧实例原样保留，不写会话', async () => {
   const port = await freeRangePort();
   const { deps, calls, state } = harness({ confirmFn: async () => false });

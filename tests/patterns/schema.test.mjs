@@ -5,7 +5,34 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadFromDir, BUILTIN_DIR } from '../../scripts/pattern.mjs';
-import { validateAppPattern } from '../../scripts/validate.mjs';
+import { validateAppPattern, launchExtraEnv } from '../../scripts/validate.mjs';
+
+// ---------- launch_env（只在特定环境变量下才保留调试开关的 app，如 WorkBuddy 国内版 5.14.0） ----------
+
+const LAUNCH_ENV_OK = ['launch_env:', '  NODE_ENV: development', '  WORKBUDDY_REMOTE_DEBUGGING_PORT: "9334"'];
+
+test('launch_env：映射声明合法并原样读出；数字不加引号会被 JSON 解析成数字，按「必须是非空字符串」检出', (t) => {
+  const r = validateAppPattern(writePattern(t, LAUNCH_ENV_OK), { enforceName: false });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.meta.launch_env, { NODE_ENV: 'development', WORKBUDDY_REMOTE_DEBUGGING_PORT: '9334' });
+  assert.deepEqual(launchExtraEnv(r.meta), { NODE_ENV: 'development', WORKBUDDY_REMOTE_DEBUGGING_PORT: '9334' });
+  assert.deepEqual(launchExtraEnv({}), {});
+  const numeric = validateAppPattern(writePattern(t, ['launch_env:', '  A: 1']), { enforceName: false });
+  assert.ok(numeric.errors.some((e) => e.includes('launch_env.A 的值必须是非空字符串')), numeric.errors.join('; '));
+});
+
+test('launch_env：空映射、非法键、ELECTRON_RUN_AS_NODE / NODE_OPTIONS、与 attach_only 同写 → 都检出', (t) => {
+  const empty = validateAppPattern(writePattern(t, ['launch_env: {}']), { enforceName: false });
+  assert.ok(empty.errors.some((e) => e.includes('launch_env 若声明必须是非空映射')), empty.errors.join('; '));
+  const badKey = validateAppPattern(writePattern(t, ['launch_env:', '  A-B: x']), { enforceName: false });
+  assert.ok(badKey.errors.some((e) => e.includes('launch_env 的键不是合法的环境变量名：A-B')), badKey.errors.join('; '));
+  for (const key of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) {
+    const r = validateAppPattern(writePattern(t, ['launch_env:', `  ${key}: "1"`]), { enforceName: false });
+    assert.ok(r.errors.some((e) => e.includes(`launch_env 不能设置 ${key}`)), r.errors.join('; '));
+  }
+  const attachOnly = validateAppPattern(writePattern(t, ['attach_only: true', ...LAUNCH_ENV_OK]), { enforceName: false });
+  assert.ok(attachOnly.errors.some((e) => e.includes('不该声明 launch_env')), attachOnly.errors.join('; '));
+});
 
 test('内置 patterns：全部 app 型通过 schema 校验', () => {
   const patterns = loadFromDir(BUILTIN_DIR, 'app');

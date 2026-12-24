@@ -321,7 +321,7 @@ async function main() {
         console.log(`✓ 「${s.app}」已在运行（端口 ${s.port}），已直接连接——无需重启。`);
         return;
       }
-      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}${s.transport === 'pipe' ? '，经管道桥接进程' : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
+      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}${s.transport === 'pipe' ? '，经管道桥接进程' : ''}${s.launch_env ? `，已注入 ${Object.keys(s.launch_env).join('、')}（pattern 的 launch_env）` : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
       if (s.targetReady === false) console.error('⚠ 调试端口已就绪，但 10 秒内没看到 pattern 的 default_target——页面可能还在加载，或这个窗口没开。用 cdpa.mjs targets 查看。');
       return;
     }

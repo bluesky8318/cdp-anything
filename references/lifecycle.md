@@ -18,7 +18,8 @@
 - 管道型（`transport: pipe`，如 Figma）：app 不认 `--remote-debugging-port`、只认 `--remote-debugging-pipe`。launch 由常驻的桥接进程 `scripts/pipedaemon.mjs` 直接 spawn 可执行文件并持有管道，同时在注册端口上模拟 DevTools 端点（`/json/version`、`/json/list`、页面与浏览器级 WebSocket），其余命令照常连注册端口。会话里的 pid 是桥接进程（带 `transport: pipe`），app 是它的子进程；桥接只听 127.0.0.1，日志在 `~/.cdp-anything/pipe-<app>.log`。管道只能在启动时继承 → 这类 app 只能 launch、不能 attach
 - 前置硬校验：port 必须已在 registry.json 登记（9300-9399 段）
 - 版本比对：launch 一开始就读 .app 的 Info.plist（macOS），已安装版本与 pattern 的 `verified_app_version` 不一致时打印 ⚠——厂商常在升级后封掉调试参数，launch 失败而启动日志里什么都没有时先看这一行
-- 启动环境：launch 以净化过的环境启动 app（剔除 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS`；darwin 走 `open` 时同理）——在 Electron 类 agent 的内嵌终端里这两个变量常被继承，带着它们启动的 Electron 应用会以 Node 模式起来后因 `bad option: --remote-debugging-port=N` 退出。手动 `open` 启动要先 `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS`
+- 启动环境：launch 以净化过的环境启动 app（剔除 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS` / `NODE_ENV`；darwin 走 `open` 时同理）——在 Electron 类 agent 的内嵌终端里前两个变量常被继承，带着它们启动的 Electron 应用会以 Node 模式起来后因 `bad option: --remote-debugging-port=N` 退出；`NODE_ENV` 则是因为开发 shell 里常全局设着它，不少 app 据此切换后端环境与登录态存储。手动 `open` 启动要先 `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS`
+- pattern 的 `launch_env`：有的 app 只在特定环境变量下才保留调试开关（2026-12-24 实测 WorkBuddy 国内版 5.14.0：打包版只在 `NODE_ENV=development` 下不剥离）——pattern 用 `launch_env` 声明要注入的变量，launch 把它覆盖在净化过的环境之上，确认文案点名「注入了什么、app 行为可能与平时不同」；`--yes` 跳过确认时，注入了什么写在启动成功那一行里。只对这次调试实例生效，`stop` 的恢复启动不带。副作用（如开发态是另一套登录态、要重新登录一次）必须在 pattern 里如实记录
 - 就绪判定：`/json/version` 通了之后再等 pattern 的 `default_target` 能选出来（每 300ms 探一次，最多 10 秒；声明了 `default_target_filter` 的要过滤器通过，即默认视图真加载出来）——有的 app 端口不到 1 秒就通、窗口 title 要再等约 3 秒；超时只打印警告不算失败，接着 `cdpa.mjs targets` 看窗口是否加载完
 - 端口就绪 ≠ 页面会推进：窗口被别的窗口完全挡住时（macOS），页面 `document.visibilityState` 是 hidden、requestAnimationFrame 不触发，只在可见时推进的加载会一直卡着（实测 Figma 126.13.7 的文件编辑器停在 Loading、首页搜索一直是骨架屏）。cdpa 不抢焦点——需要时对那个 target 跑 `cdpa.mjs wake`（见 cdp-ops）
 
