@@ -65,7 +65,9 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | Figma | `figma` | 读首页状态、首页搜索、打开文件并截图、关标签（全部只读） | 126.13.7 | 只认 `--remote-debugging-pipe`（`transport: pipe`，只能 launch）；窗口被挡住时要先 `wake`；不收录任何写入操作 |
 | Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
 
-其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern；小米互联服务（超级小爱）在打包版里拒绝了调试参数，本方案不适用。
+其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern。**本项目只走 CDP**：打不开调试口的软件就是不支持，不换系统无障碍树等旁路通道（[ADR-0003](docs/adr/0003-cdp-only-and-launch-env.md)）。
+
+已知不支持：小米互联服务（超级小爱，`com.xiaomi.hyperConnect`）——4.0.5 的打包版拒绝调试参数与调试管道，没有环境变量例外（2026-12-24 读它的主进程代码确认）。登记在 `patterns/registry.json` 的 `unsupported`：`cdpa.mjs apps` 会列出，`cdpa.mjs use` 直接报「不支持 CDP」。
 
 ## 目录
 
@@ -111,6 +113,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [docs/pattern-spec.md](docs/pattern-spec.md) —— pattern 文件规范
 - [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制、对 web-access 的依赖说明
 - [docs/adr/0002-debug-pipe-bridge-and-wake.md](docs/adr/0002-debug-pipe-bridge-and-wake.md) —— 调试管道桥接（transport: pipe）、默认 target 的过滤 / 决胜规则、wake
+- [docs/adr/0003-cdp-only-and-launch-env.md](docs/adr/0003-cdp-only-and-launch-env.md) —— 只走 CDP（打不开调试口就登记为不支持，不换通道）、pattern 的 `launch_env`
 - [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南（pattern PR 须附真机 doctor 全绿输出）
 
 ## 致谢

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "description": "内置 pattern 登记表：端口全局唯一，CI 校验；新增 app pattern 必须在此登记。浏览器型（backend: web-access）不设端口",
+    "description": "内置 pattern 登记表：端口全局唯一，CI 校验；新增 app pattern 必须在此登记。浏览器型（backend: web-access）不设端口。unsupported 登记实测打不开调试口、本项目不支持的软件（只走 CDP，不换通道）",
     "port_range": "9300-9399"
   },
   "clis": [
@@ -25,5 +25,15 @@
     { "name": "zcode", "port": 9336, "verified_app_version": "4.2.1", "updated": "2026-12-23" },
     { "name": "micloud", "port": 9338, "verified_app_version": "3.0.2", "updated": "2026-12-23" },
     { "name": "figma", "port": 9339, "verified_app_version": "126.13.7", "updated": "2026-12-24", "transport": "pipe" }
+  ],
+  "unsupported": [
+    {
+      "name": "小米互联服务",
+      "slug": "xiaomi-hyperconnect",
+      "bundle_id": "com.xiaomi.hyperConnect",
+      "tested_app_version": "4.0.5",
+      "checked": "2026-12-24",
+      "reason": "打包版启动早期无条件检查启动参数（asar 的 dist-electron/quickLock.js）：argv 或 execArgv 里出现 --remote-debugging-port / --remote-debugging-pipe / --inspect* 就打印 [security] Debugging switches are unavailable in packaged applications. 并 exit(1)，还强制 NODE_ENV=production、删 NODE_OPTIONS；fuse 关掉 NodeOptionsEnv / NodeCliInspectArguments——调试口与调试管道都打不开，没有环境变量例外"
+    }
   ]
 }

@@ -47,6 +47,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} �
 - **浏览器走 web-access**：chrome / edge 是浏览器型（`backend: web-access`）。首次 `cdpa.mjs register chrome` 会弹**一次**浏览器授权窗——执行前先告知用户；之后所有操作必须 `--target <id|url|title>` 指定 tab（不替用户挑 tab），`key` / `ax` 不可用。未连接时命令会报错并给出下一步——**不要改成直连**（浏览器逐连接弹授权窗）；proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个 web-access 实例）时设环境变量 `CDPA_WEB_ACCESS_PROXY`
 - **launch 须确认**：`launch` 会完全退出正在用的 app 再注入重启，未保存状态可能丢失——每次都向用户确认后才执行；pattern 标 `attach_only: true`（浏览器）的，launch 会被拒绝，不要尝试。pattern 声明了 `launch_env` 的（app 只在特定环境变量下才保留调试开关，如 WorkBuddy 国内版 5.14.0 的 `NODE_ENV=development`），确认时把注入的变量和 pattern 里记的副作用（如开发态要单独登录一次）一起告诉用户
 - **版本变了要重验**：launch 与 doctor 会把已安装版本和 pattern 的 `verified_app_version` 比对并提示——不一致时先 doctor、再按 pattern 里的语义操作重验，别直接信任旧经验
+- **只走 CDP，不支持就是不支持**：打不开调试口的软件本项目操作不了——`cdpa.mjs use <app>` 遇到已登记为不支持的软件会直接报「不支持 CDP」并给出原因（`cdpa.mjs apps` 末尾也列着）。如实告诉用户，不要改走系统无障碍树、UI 脚本或别的通道去凑
 - **给 agent 派任务先报备**：豆包 / ZCode / WorkBuddy 这类 app 本身就是 agent——发送就是派任务，会消耗用户的额度并在用户的账号里留下记录；每次把要发的任务文本告诉用户后再发，用户正在运行的任务不要打断
 - **stop 必收尾**：launch 起的会话结束前 `cdpa.mjs stop <app>` 还原正常启动；attach 的只需断开
 - **窗口被挡住时页面不推进**：app 的窗口被别的窗口完全挡住时，页面是 hidden、只在可见时推进的加载会卡住（实测 Figma 的文件编辑器、首页搜索）。不要 activate、不要抢焦点——对那个 target 跑 `cdpa.mjs wake`（`--wait-until '<条件>'` 等加载完成，或后台 `--hold <ms>` 保持）

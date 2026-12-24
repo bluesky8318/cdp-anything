@@ -3,7 +3,7 @@
 // web-access（浏览器）：只认 /health 的 connected === true；proxy 不在或未连接都报错并给出下一步
 // 本模块只读：不写注册表、不写会话、不申请授权
 import { loadPattern } from './pattern.mjs';
-import { allEntries } from './registry.mjs';
+import { allEntries, findUnsupported, unsupportedApps } from './registry.mjs';
 import { probeVersion } from './cdp.mjs';
 import { classifyHealth, DEFAULT_PROXY, getHealth } from './webaccess.mjs';
 import { CDPA_WEB_ACCESS_DIRS, findWebAccessDir, readActivePort, resolveDataDir } from './browser.mjs';
@@ -17,10 +17,19 @@ export const ADR_PATH = 'docs/adr/0001-routing-proxy-vs-direct.md';
 export async function resolveApp(name, {
   entries = allEntries(), pattern = loadPattern(name), probe = probeVersion, health = getHealth,
   waDir = findWebAccessDir(),
+  unsupported = unsupportedApps(),
 } = {}) {
   if (!name) throw new Error('resolveApp 需要应用名。');
   const entry = entries.find((e) => e.name === name);
   if (!entry) {
+    // 已登记为不支持（打不开调试口）：明确说不支持，不给「去 discover」的指引——本项目只走 CDP，不换通道（ADR-0003）
+    const u = findUnsupported(name, { list: unsupported });
+    if (u) {
+      throw new Error(
+        `「${u.name}」不支持 CDP，本项目操作不了它（实测 ${u.tested_app_version ?? '-'}，${u.checked ?? '-'} 核对：${u.reason}）。\n` +
+        'cdpa 只走 CDP，不换系统无障碍树等旁路通道——如实告诉用户；需要的话另找它官方的 API / CLI。',
+      );
+    }
     throw new Error(`「${name}」未注册——cdpa.mjs apps 查看已注册软件；桌面 app：cdpa.mjs discover ${name} → 验证 → cdpa.mjs register ${name}；浏览器：cdpa.mjs register chrome（需要 web-access）。`);
   }
   const meta = pattern?.meta ?? {};

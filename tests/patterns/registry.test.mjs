@@ -45,3 +45,15 @@ test('registry：每个 app_*.md 都已登记', () => {
     assert.ok(registry.clis.some((c) => c.name === name), `文件 ${f} 未在 registry.json 登记`);
   }
 });
+
+// 已知不支持的软件（打不开调试口；本项目只走 CDP，不换通道）——字段齐全，agent 才能按名字对上并说出原因
+test('registry：unsupported 条目字段齐全、日期合法、slug 不与已注册软件重名', () => {
+  const names = new Set(registry.clis.map((c) => c.name));
+  for (const u of registry.unsupported ?? []) {
+    for (const k of ['name', 'slug', 'bundle_id', 'tested_app_version', 'checked', 'reason']) {
+      assert.ok(typeof u[k] === 'string' && u[k].length > 0, `unsupported.${u.slug ?? '?'} 缺 ${k}`);
+    }
+    assert.match(u.checked, /^\d{4}-\d{2}-\d{2}$/, `${u.slug} 的 checked 不是日期`);
+    assert.ok(!names.has(u.slug), `不支持的软件 ${u.slug} 不能同时是已注册软件`);
+  }
+});

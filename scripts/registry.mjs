@@ -21,6 +21,21 @@ export function builtinEntries() {
   } catch { return []; }
 }
 
+// 实测打不开调试口、本项目不支持的软件（只走 CDP：不换通道硬绕）——登记在内置 registry.json 的 unsupported 数组
+export function unsupportedApps() {
+  try {
+    const r = JSON.parse(fs.readFileSync(path.join(BUILTIN_DIR, 'registry.json'), 'utf8'));
+    return Array.isArray(r.unsupported) ? r.unsupported : [];
+  } catch { return []; }
+}
+
+// 按名字对上不支持的软件：slug / 中文名 / bundle id 都认（不分大小写）；对不上返回 null
+export function findUnsupported(ref, { list = unsupportedApps() } = {}) {
+  const key = String(ref ?? '').trim().toLowerCase();
+  if (!key) return null;
+  return list.find((u) => [u.slug, u.name, u.bundle_id].some((v) => typeof v === 'string' && v.toLowerCase() === key)) ?? null;
+}
+
 function readUserRegistry() {
   try { return JSON.parse(fs.readFileSync(USER_REGISTRY_FILE, 'utf8')); } catch { return { apps: {} }; }
 }

@@ -134,7 +134,7 @@ expect: true
 - 设置窗口与主窗口不是同一个 title（「WorkBuddy AI」vs「WorkBuddy」），而且它排在 target 列表第一位：省略 --target 时靠 default_target 落到主窗口；不要省略 default_target，也不要用完整 url 匹配。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
 - 页面上有多个 Slate 编辑器：会话页里用户消息气泡是只读的 Slate（contenteditable="false"）——`[data-slate-editor="true"]` 不加 `.cr-input-box` 前缀会先命中它们。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
 - 空输入时发送键 disabled 且 aria-label 是「发送」；有草稿时可用。运行中它变成停止键（同一个节点，class 多了 sending / stop，aria-label「停止」）——用 class 判态，不要只看 aria-label。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
-- 侧栏底部有升级卡片（「重启更新」，`button.wb-button--primary`）：不要点侧栏里的 primary 按钮。这个 app 会自动升级（5.11.7 → 5.12.5 就发生在验证途中）：升级后 launch 会打印版本比对提醒，要重新 doctor 并重验语义操作；国内版 5.14.0 已经封了调试参数（见 app_workbuddy.md），国际版哪天跟上不清楚。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
+- 侧栏底部有升级卡片（「重启更新」，`button.wb-button--primary`）：不要点侧栏里的 primary 按钮。这个 app 会自动升级（5.11.7 → 5.12.5 就发生在验证途中）：升级后 launch 会打印版本比对提醒，要重新 doctor 并重验语义操作；国内版 5.14.0 剥掉了命令行调试参数、只在 `NODE_ENV=development` 下保留（见 app_workbuddy.md），国际版哪天跟上不清楚。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
 - 用户菜单入口 `button.user-menu-trigger[data-track-id="user_avatar_menu"]` 的文本是账号邮箱，不要读；菜单里的「退出登录」（`div.user-menu-item--logout`）、「检查更新」、「升级套餐」、「购买积分」不要点。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
 - 同一个 target 里常驻一批首页不可见的元素（`[aria-label="关闭"]`、「新标签页」、「进入全屏」、右侧面板等），切过标签页后还会留下 aria-hidden 的隐藏副本：选择器限定在当前可见子树（`main.wb-home-route` / `[data-testid="conversation-shell"]` / `.cr-input-box`），不要用裸 aria-label。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）
 - 会话卡片上的 `cb-agent-card--has-status-icon` 在空闲卡片上也有，不是运行态标志；时间只有人类可读文案，没有时间戳属性。（发现：2026-12-23 @ WorkBuddy AI 5.12.5）

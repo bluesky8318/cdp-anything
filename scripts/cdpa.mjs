@@ -5,7 +5,7 @@
 import { listTargets, pickTargetRanked, withTarget, evalJs, screenshotToFile } from './cdp.mjs';
 import { attach, launch, stop, readSession, writeSession } from './lifecycle.mjs';
 import { loadPattern, listPatterns } from './pattern.mjs';
-import { allEntries, appsWithStatus, registerApp, unregisterApp } from './registry.mjs';
+import { allEntries, appsWithStatus, registerApp, unregisterApp, unsupportedApps } from './registry.mjs';
 import { resolveApp } from './resolve.mjs';
 import * as wa from './webaccess.mjs';
 import { runDoctor } from './doctor.mjs';
@@ -238,10 +238,18 @@ async function main() {
     case 'apps': {
       const apps = await appsWithStatus();
       if (flags.json) { console.log(JSON.stringify(apps, null, 2)); return; }
+      // 已知不支持 CDP 的软件（打不开调试口）：列出原因，提醒 agent 不换通道（ADR-0003）
+      const printUnsupported = () => {
+        const list = unsupportedApps();
+        if (list.length === 0) return;
+        console.log(`已知不支持 CDP（${list.length}）——打不开调试口，cdpa 不换通道：`);
+        for (const u of list) console.log(`✗ ${u.name}（${u.slug}）  实测 ${u.tested_app_version ?? '-'}  ${u.reason}（${u.checked ?? '-'} 核对）`);
+      };
       if (apps.length === 0) {
         console.log('注册表为空（内置 pattern 迭代中，用户注册为 0）。');
         console.log('为本机软件产出 pattern：cdpa.mjs discover <app> → 验证 → cdpa.mjs register <app>');
         console.log('浏览器：cdpa.mjs register chrome（需要 web-access，见 docs/adr/0001）。');
+        printUnsupported();
         return;
       }
       const mark = (s) => (s === 'online' ? '●' : '○');
@@ -265,6 +273,7 @@ async function main() {
             : `    → cdpa.mjs launch ${a.name}（执行前确认；它若已在运行，会先请它退出再带调试参数启动）`);
         }
       }
+      printUnsupported();
       return;
     }
 

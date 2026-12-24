@@ -13,7 +13,7 @@
 
 - [ ] launch：退出实例（经确认）→ `cdpa.mjs launch <app>` → `/json/version` 通
 - [ ] 或 attach：`cdpa.mjs attach <端口>`
-- [ ] 失败如实记录（参数被过滤 / 单实例锁移交）→ 该 app 标注不适用，停止
+- [ ] 失败如实记录（参数被过滤 / 单实例锁移交）→ 读主进程代码确认没有可用条件（管道 / 环境变量）→ 登记为不支持（registry.json 的 `unsupported`），停止，不换通道
 
 ## 阶段 3 · 拓扑 ☐
 

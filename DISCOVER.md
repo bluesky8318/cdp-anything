@@ -24,7 +24,7 @@
 - attach 路径：app/浏览器已在带端口运行 → 直接连
 - 管道路径：只认 `--remote-debugging-pipe` 的 app（Figma 126.1.2 起）在 pattern 写 `transport: pipe`——launch 由桥接进程带管道启动，并在注册端口上模拟 DevTools 端点；这类 app 只能 launch、不能 attach（见 ADR-0002）
 - 版本先核对：读 .app 的 Info.plist 记下版本，与 pattern 的 `verified_app_version` 不一致时，旧经验只能当线索（有的 app 会在启动时自动升级——验证中途版本可能变）
-- **失败如实记录**：参数被过滤（`/json/version` 永远不通，启动日志里可以什么都没有）、单实例锁移交（第二实例秒退）。先查它的主进程代码剥了哪些开关——只剥端口开关、留了管道的（Figma 126.1.2 起）用 `transport: pipe`；两个都剥的标注「本方案不适用」，不要硬绕
+- **失败如实记录**：参数被过滤（`/json/version` 永远不通，启动日志里可以什么都没有）、单实例锁移交（第二实例秒退）。先查它的主进程代码剥了哪些开关、剥离有没有条件——只剥端口开关、留了管道的（Figma 126.1.2 起）用 `transport: pipe`；剥离只在特定环境下发生的（WorkBuddy 国内版 5.14.0：只有 `NODE_ENV=development` 下不剥）用 pattern 的 `launch_env`，副作用如实记录；无条件可用的**标「不支持」**——登记到 `patterns/registry.json` 的 `unsupported`（中文名、slug、bundle id、实测版本、原因、核对日期），README 的「已知不支持」与 troubleshooting 同步。本项目只走 CDP，不换通道硬绕（见 ADR-0003）
 
 ### 阶段 3 · 拓扑
 
@@ -35,7 +35,7 @@
 ### 阶段 4 · 探查
 
 - DOM 结构概要：递归穿透 shadow DOM 的容器树（框架应用通常有深度 shadow 层）
-- 无障碍树（Accessibility.getFullAXTree）：canvas 类 app 的兜底感知；若确认 canvas 绘制无 DOM，如实标注「本 pattern 仅坐标/AX 可用」
+- 无障碍树（CDP 的 `Accessibility.getFullAXTree`——仍是经 CDP，不是系统级无障碍 API）：canvas 类 app 的兜底感知；若确认 canvas 绘制无 DOM，如实标注「本 pattern 仅坐标/AX 可用」
 - 结论写「平台特征」段：UI 技术形态、单实例锁行为、状态恢复成本、userData 目录
 
 ### 阶段 5 · 试错（语义操作）

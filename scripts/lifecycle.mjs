@@ -260,9 +260,9 @@ function startPipeApp(binary, port, { name, env, spawnFn, node = daemonNode() })
 const LAUNCH_FAILURE_HINT = [
   '常见原因：',
   '  ① 它已在运行但没开调试端口（单实例锁：新实例把参数移交给旧实例后自己退出）——完全退出后重试；',
-  '  ② 这个 app 在打包版里拒绝调试参数（日志里有 Debugging switches are unavailable 之类）——它不适用本方案，pattern 里如实记录；',
+  '  ② 这个 app 在打包版里拒绝调试参数（日志里有 Debugging switches are unavailable 之类）——它不支持 CDP：按 DISCOVER.md 确认后登记为不支持（registry.json 的 unsupported），不换通道；',
   '  ③ 启动它的环境带了 ELECTRON_RUN_AS_NODE（日志里有 bad option）——cdpa launch 已自动去掉；手动启动时先 env -u ELECTRON_RUN_AS_NODE。',
-  '  ④ app 刚升级到比 pattern 里 verified_app_version 更新的版本——厂商可能在新版里剥离了调试开关，这时日志里可以什么都没有；核对版本（macOS：访达里看 app 简介），按 troubleshooting 处理。',
+  '  ④ app 刚升级到比 pattern 里 verified_app_version 更新的版本——厂商可能在新版里剥离了调试开关，这时日志里可以什么都没有；核对版本（macOS：访达里看 app 简介），按 troubleshooting 处理（有的只在特定环境变量下才保留开关，如 WorkBuddy 国内版 5.14.0 → pattern 的 launch_env）。',
 ].join('\n');
 
 // transport: pipe 专有的失败线索（日志是桥接进程自己写的）
