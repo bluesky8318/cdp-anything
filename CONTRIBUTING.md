@@ -21,9 +21,10 @@
 
 ## 贡献 runtime / skill / 文档
 
+- 所有改动（**维护者自己也不例外**）都经 PR 合入 `main`：建分支 → 改 → 跑测试 → 开 PR（标题写成英文 conventional commit，正文按模板）→ CI 通过后 squash 合并。`main` 由规则集保护，直接 push 会被拒绝——这是有意的：开源用户随时拿到的 `main` 都是过了 CI 的
 - 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` 全绿；涉及真实 app 的验证连真机，缺失即失败；web-access 是强依赖，涉及它的行为改动要有测试
 - CI 跑在 ubuntu + Node 22 上，真机验证却大多在 macOS 上做——涉及平台的用例要把平台显式传进去，别默认宿主。想在 macOS 上先复现 CI 那边的平台差异，用预载脚本把 `process.platform` 伪装成 linux 再跑一遍：`echo "Object.defineProperty(process, 'platform', { value: 'linux' });" > /tmp/spoof-linux.cjs && node --require /tmp/spoof-linux.cjs --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'`
-- 提交信息：英文 conventional commits
+- 提交信息：英文 conventional commits；发版流程见 `AGENTS.md` 的「工作约定」与 `CHANGELOG.md`
 
 ## 报告问题
 

@@ -114,7 +114,8 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制、对 web-access 的依赖说明
 - [docs/adr/0002-debug-pipe-bridge-and-wake.md](docs/adr/0002-debug-pipe-bridge-and-wake.md) —— 调试管道桥接（transport: pipe）、默认 target 的过滤 / 决胜规则、wake
 - [docs/adr/0003-cdp-only-and-launch-env.md](docs/adr/0003-cdp-only-and-launch-env.md) —— 只走 CDP（打不开调试口就登记为不支持，不换通道）、pattern 的 `launch_env`
-- [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南（pattern PR 须附真机 doctor 全绿输出）
+- [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：所有改动（包括维护者）都经 PR 合入 `main`、CI 通过才合并；pattern PR 须附真机 doctor 全绿输出
+- [CHANGELOG.md](CHANGELOG.md) —— 每个版本改了什么
 
 ## 致谢
 
