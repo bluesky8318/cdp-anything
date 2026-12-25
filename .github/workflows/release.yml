@@ -1,0 +1,32 @@
+name: Release
+# main 只收发版：发版 PR 合并后，在这个新提交上打附注 tag 并建 GitHub release——「进 main」与「打 tag」由自动化连起来，
+# main 的每个提交都对应一个 tag，git describe --tags main 精确等于最新版本号。
+# 回合 PR（main → develop）不由本 workflow 建：回合要经用户同意、且必须用 merge commit 合并，由 agent 按
+# CONTRIBUTING.md「发版与回合」提 PR，和别的 PR 走同一条路。
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+jobs:
+  tag-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: 打附注 tag 并创建 GitHub release（幂等）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-tag.mjs
+      - name: 复核 main 的 HEAD 精确对齐最新 tag
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          echo "main HEAD = $(git describe --tags --exact-match HEAD)"

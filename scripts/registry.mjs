@@ -172,7 +172,7 @@ export async function registerApp(name, { port = null, doctorFn = null, binaryPa
 
 // 浏览器型注册：doctor 全绿才写注册表（失败不写）。注册表条目没有固定端口——端口由浏览器每次启动时写进 DevToolsActivePort
 async function registerBrowser(name, pattern, meta) {
-  const { detectRemoteDebugging, ensureConnected, findWebAccessDir, resolveDataDir } = await import('./browser.mjs');
+  const { detectRemoteDebugging, ensureConnected, resolveDataDir } = await import('./browser.mjs');
   const { runDoctor } = await import('./doctor.mjs');
   const dataDir = resolveDataDir(meta);
   const proxy = meta.proxy ?? DEFAULT_PROXY;
@@ -183,7 +183,7 @@ async function registerBrowser(name, pattern, meta) {
       `请先在该浏览器的地址栏打开 ${meta.inspect_url ?? 'chrome://inspect/#remote-debugging'}，勾选「Allow remote debugging for this browser instance」，再重试。`,
     );
   }
-  const conn = await ensureConnected({ proxy, dataDir, waDir: findWebAccessDir() });
+  const conn = await ensureConnected({ proxy, dataDir }); // provider（web-access / pp-ai-cli）由 browser.mjs 自己发现
   const report = await runDoctor(pattern, { conn: { backend: 'web-access', proxy, app: name } });
   if (!report.allGreen) {
     throw new Error(`doctor ${report.passed}/${report.total} 未全绿——注册要求一次真机全绿验证（未写入注册表）。先排查上面的失败项再试。`);

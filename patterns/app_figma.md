@@ -30,9 +30,9 @@ targets_topology: |
 - fuses：RunAsNode / NodeOptions / NodeCliInspect 都是关闭的，没有环境变量旁路。常驻的 FigmaAgent.app 是另一个程序，与此无关，不要动它。
 - 敏感度：设计稿是用户资产。本 pattern 只收录「看」的操作（读状态、搜索、打开文件截图）；新建 / 编辑 / 删除 / 分享一律不写。
 
-真机验证记录：2026-12-23–24，macOS，Figma 126.13.7（Electron 45.8.0，Chrome/156.0.8078.149）——launch（管道桥接）→ targets → doctor → 打开设计文件与 FigJam 各一个（都是新手模板 Figma basics / FigJam basics）并截图 → 关标签 → 首页搜索 → stop。只打开过这两个模板文件，没有新建、编辑、删除任何文件。
+真机验证记录：2026-12-23–24，macOS，Figma 126.13.7（Electron 45.8.0，Chrome/156.0.8078.149）——launch（管道桥接）→ targets → doctor → 打开设计文件与 FigJam 各一个（都是新手模板 Figma basics / FigJam basics）并截图 → 关标签 → 首页搜索 → stop。（记录里的 `stop` 是当时的命令：结束桥接进程并让 app 退出；现在叫 `detach`，只解绑，桥接进程与 app 都常驻。）只打开过这两个模板文件，没有新建、编辑、删除任何文件。
 
-动词核对（同版本）：launch / stop / targets / eval / clickAt（CSS 与 text=）/ type / screenshot / wake / doctor；`click`（JS 点击）对卡片按钮没有核对（打开文件一律 clickAt）；`key Escape` 核对为对搜索弹层无效；scroll / ax / frames 没有核对。验证中动过的视图状态（搜索框、打开的文件标签）都已还原。
+动词核对（同版本）：launch / stop（现名 detach）/ targets / eval / clickAt（CSS 与 text=）/ type / screenshot / wake / doctor；`click`（JS 点击）对卡片按钮没有核对（打开文件一律 clickAt）；`key Escape` 核对为对搜索弹层无效；scroll / ax / frames 没有核对。验证中动过的视图状态（搜索框、打开的文件标签）都已还原。
 
 共同前提：先 cdpa.mjs use figma。省略 --target 的命令作用于首页视图（default_target + default_target_filter）。操作标签条加 `--target shell.html`，操作文件标签用 `--target <id>`。窗口不在最前时，依赖页面推进的操作先在后台挂一个 `cdpa.mjs wake --hold <毫秒>`（作用于默认 target），文件标签用带 --wait-until 的 wake。下文 <cdpa> 代指 node scripts/cdpa.mjs。
 

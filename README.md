@@ -22,14 +22,18 @@
 npx skills add bluesky8318/cdp-anything -g
 ```
 
+`main` 上的每个提交都是一个发版（提交与 tag 一一对应），所以这条命令装到的永远是最新版；要试还没发版的改动，把地址写成 `bluesky8318/cdp-anything@develop`。
+
 依赖两样：
 
 - **Node 22+**：只用标准库，零 npm 依赖。
-- **web-access skill（强依赖）**：浏览器后端经它的 proxy 操作；桌面 app 虽由本 skill 直连 CDP，同样以它为前置条件。未安装时所有命令停下（exit 2）并打印安装指引，由用户决定是否安装： proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个实例）时设 `CDPA_WEB_ACCESS_PROXY`。
+- **浏览器型命令需要一个浏览器 CDP proxy**（提供它的叫 provider，本机装了哪个用哪个）：[web-access](https://github.com/eze-is/web-access) skill（公开可装）或 pp-ai-cli（内置同款 HTTP API 的 proxy）。桌面 app 由本 skill 直连 CDP，**不需要**它。本机一个都没有时，只有浏览器型的命令停下（exit 2）并打印安装指引，由用户决定是否安装：
 
   ```bash
   npx skills add eze-is/web-access -g
   ```
+
+  proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个实例）时设 `CDPA_WEB_ACCESS_PROXY`；web-access 装在别的目录时设 `CDPA_WEB_ACCESS_DIR`，pp-ai-cli 不在 PATH 里时设 `CDPA_PP_AI_CLI` 指向它的可执行文件。选型见 [ADR-0005](docs/adr/0005-browser-backend-provider.md)。
 
 ## 30 秒看懂
 
@@ -50,7 +54,7 @@ cdpa.mjs launch figma                # 只认调试管道的 app（Figma）：�
 cdpa.mjs wake --hold 5000 &          # 窗口被挡住时页面不推进：先让页面按可见运行（后台保持 5 秒），不抢焦点
 cdpa.mjs screenshot -o /tmp/figma.png && cdpa.mjs detach figma
 
-cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需要 web-access）
+cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需要浏览器 CDP proxy：web-access 或 pp-ai-cli）
 cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 ```
 
@@ -58,7 +62,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 | 软件 | 类型 | pattern 里验证过的操作 | 验证版本 | 备注 |
 |---|---|---|---|---|
-| 小豆芽 | `xiaodouya` | 账号清单与筛选、导航分组、读内嵌的平台后台页面 | 4.2.47 | 自己开调试口（attach_only），cdpa 永不 launch |
+| 小豆芽 | `xiaodouya` | 账号清单与筛选、导航分组、读内嵌的平台后台页面 | 4.2.49 | 自己开调试口（attach_only），cdpa 永不 launch |
 | 小米云服务 | `micloud` | 云相册：按月读照片数与清单、相册清单、预览详情（只读） | 3.0.2 | 模块页是独立 webview，要指定 `--target` |
 | 豆包 | `doubao` | 派发任务、等完成、读回复、运行中停止、切换会话 | 2.40.20 | 对话模式；agent 类，发送消耗额度 |
 | ZCode | `zcode` | 派发任务、排队、停止、读回复 | 4.2.1 | agent 类，发送消耗额度 |
@@ -66,7 +70,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | WorkBuddy（国内版） | `workbuddy` | 同上（在 5.14.0 开发态上验证过） | 5.14.0 | **5.14.0 起厂商剥离了命令行调试开关**，只在 `NODE_ENV=development` 下保留——pattern 用 `launch_env` 打开调试口；调试实例是另一套登录态，第一次 launch 后要在里面登录一次（之后不用）。见 pattern |
 | Figma | `figma` | 读首页状态、首页搜索、打开文件并截图、关标签（全部只读） | 126.13.7 | 只认 `--remote-debugging-pipe`（`transport: pipe`，只能 launch）；窗口被挡住时要先 `wake`；不收录任何写入操作 |
 | MiniMax Design | `minimax-design` | 读画布节点清单、读回复与生成状态、输入并发送创作指令、等生成完成、选中节点（画布内容为用户创作数据，只做指派的任务） | 4.0.24 | 图片生成约 2 分钟且消耗配额；「整理」/删节点/切项目不收录 |
-| Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
+| Chrome | `chrome` | 经本机浏览器 CDP proxy 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
 
 其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern。**本项目只走 CDP**：打不开调试口的软件就是不支持，不换系统无障碍树等旁路通道（[ADR-0003](docs/adr/0003-cdp-only-and-launch-env.md)）。
 
@@ -78,7 +82,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 - **darwin（macOS）**：上表全部真机验证过（「验证版本」即真机版本）。
 - **linux**：CI（ubuntu runner）跑通全部单测；真实桌面环境未验。
-- **windows**：CI（windows runner）跑通全部单测；**真实桌面环境未验**——launch 请退、`tasklist` 实例检测、apps 三态、路径解析目前只有单测背书。且 8 个桌面 app 的 binary 候选只有 darwin（win/linux 路径没在真机验证过，按「pattern 只写验证过的事实」暂不写入），在 Windows 上 `apps` 会把它们显示为未安装。请在真实 Windows 环境按 [docs/windows-verification.md](docs/windows-verification.md) 验证，结果以 issue 反馈。
+- **windows**：**首轮真机验证已通过**（2026-12-25，Windows 11 专业版 x64 + Node 26.15.1；完整报告见 [issue #10](https://github.com/bluesky8318/cdp-anything/issues/10)，结论与复验口径见 [docs/windows-verification.md](docs/windows-verification.md)）：单测 fail = 0；Edge 隔离实例（`--user-data-dir` 指到临时目录）带 `--remote-debugging-port` 启动后 attach → targets → eval → screenshot → detach（纯解绑）全流程；`apps` 三态；launch 的确认 / 请退重启（`tasklist` 实例检测，含中文 exe 名）/ 冷启动 / 在线复用 / 端口顺延 / `launch_env` 注入——请退重启这一步是在假 CDP exe 上验证的（与真实 app 同一条代码路径），真实 Electron 应用的请退重启未验；`transport: pipe` 在 Windows 上直接拒绝（只支持 macOS / Linux）。内置 app 里只有 `doubao`（2.41.16）在 Windows 上跑过 CDP 操作（doctor 5/5）；`xiaodouya`（4.1.47）与 `workbuddy`（5.14.1）只验证到安装路径（win 候选已按真机实测写入 pattern）；其余 5 个桌面 app 在那台机器上没装，仍没有 win 候选。
 
 ## 目录
 
@@ -86,10 +90,10 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 |---|---|
 | `SKILL.md` | agent 入口：前置检查、纪律、工作流 |
 | `scripts/cdpa.mjs` | 命令入口（解析参数、分发） |
-| `scripts/check-deps.mjs` | 前置检查：Node 版本、web-access 是否安装、当前会话 |
+| `scripts/check-deps.mjs` | 前置检查：Node 版本、浏览器后端的 provider 是哪个（web-access / pp-ai-cli / 未检测到）、当前会话 |
 | `scripts/cdp.mjs` | CDP 连接层（唯一真正开口说话的模块） |
-| `scripts/lifecycle.mjs` / `registry.mjs` / `resolve.mjs` | 会话与启停 / 注册表与端口 / 名称路由（名字 → 直连端口或 web-access proxy） |
-| `scripts/webaccess.mjs` / `browser.mjs` | 浏览器后端：web-access HTTP API 适配 / 数据目录与授权流程 |
+| `scripts/lifecycle.mjs` / `registry.mjs` / `resolve.mjs` | 会话与启停 / 注册表与端口 / 名称路由（名字 → 直连端口或浏览器 CDP proxy） |
+| `scripts/webaccess.mjs` / `browser.mjs` | 浏览器后端：proxy HTTP API 适配（以 web-access 的为准）/ provider 发现与拉起、数据目录与授权流程 |
 | `scripts/pattern.mjs` / `doctor.mjs` / `discover.mjs` / `validate.mjs` | pattern 解析 / 检查点 / 采集草稿 / 格式校验 |
 | `scripts/keys.mjs` / `selectors.mjs` | 按键名与修饰键 → 真实 CDP 按键事件；`text=` 文本选择器定位 |
 | `scripts/paths.mjs` / `version.mjs` | 配置目录与版本号的唯一出处 |
@@ -110,7 +114,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | 源码分析生成 CLI（[CLI-Anything](https://github.com/HKUDS/CLI-Anything)） | 依赖源码，闭源 app 进不去 | 零源码依赖，接入成本 = 写一份 markdown |
 | 官方 API/CLI | 大多数桌面 app 没有 | 直接操作现有 UI，等官方不如自己通 |
 
-浏览器为什么不直连、为什么复用 web-access 的连接，见 [ADR-0001](docs/adr/0001-routing-proxy-vs-direct.md)。
+浏览器为什么不直连、为什么复用一条常驻连接，见 [ADR-0001](docs/adr/0001-routing-proxy-vs-direct.md)；proxy 由谁提供（web-access 或 pp-ai-cli）、哪些命令依赖它，见 [ADR-0005](docs/adr/0005-browser-backend-provider.md)。
 只认调试管道的 app 怎么接（管道桥接）、默认 target 的过滤 / 决胜规则、窗口被挡住时的 `wake`，见 [ADR-0002](docs/adr/0002-debug-pipe-bridge-and-wake.md)。
 
 ## 安全须知
@@ -122,16 +126,18 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [SKILL.md](SKILL.md) —— agent 使用入口
 - [DISCOVER.md](DISCOVER.md) —— 为新软件接入 pattern 的方法论（七阶段 SOP）
 - [docs/pattern-spec.md](docs/pattern-spec.md) —— pattern 文件规范
-- [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制、对 web-access 的依赖说明
+- [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制；其中对 web-access 的依赖口径已由 ADR-0005 修订
 - [docs/adr/0002-debug-pipe-bridge-and-wake.md](docs/adr/0002-debug-pipe-bridge-and-wake.md) —— 调试管道桥接（transport: pipe）、默认 target 的过滤 / 决胜规则、wake
 - [docs/adr/0003-cdp-only-and-launch-env.md](docs/adr/0003-cdp-only-and-launch-env.md) —— 只走 CDP（打不开调试口就登记为不支持，不换通道）、pattern 的 `launch_env`
+- [docs/adr/0004-release-process-main-develop.md](docs/adr/0004-release-process-main-develop.md) —— 发布流程：main 只收发版、功能走 develop、合并须经用户批准、自动打 tag 与回合
+- [docs/adr/0005-browser-backend-provider.md](docs/adr/0005-browser-backend-provider.md) —— 浏览器后端的 provider：proxy 由 web-access 或 pp-ai-cli 哪个提供都行，桌面 app 的命令不依赖
 - [docs/windows-verification.md](docs/windows-verification.md) —— Windows 真机验证手册：按层执行、以 issue 反馈结果
-- [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：所有改动（包括维护者）都经 PR 合入 `main`、CI 通过才合并；pattern PR 须附真机 doctor 全绿输出
+- [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：功能改动经 PR 进 `develop`，`main` 只收发版；合并须经维护者批准；pattern PR 须附真机 doctor 全绿输出
 - [CHANGELOG.md](CHANGELOG.md) —— 每个版本改了什么
 
 ## 致谢
 
-- [eze-is/web-access](https://github.com/eze-is/web-access) —— 浏览器通道的形态与连接来源，也是本 skill 的强依赖
+- [eze-is/web-access](https://github.com/eze-is/web-access) —— 浏览器通道的形态与连接来源，浏览器后端 HTTP API 的参考实现（provider 之一）
 - [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything)（Apache-2.0）—— 方法论与质量铁律的参照
 
 ## 许可

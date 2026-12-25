@@ -2,8 +2,10 @@
 app: doubao
 binary:
   darwin: [/Applications/Doubao.app/Contents/MacOS/Doubao]
+  win: [%LOCALAPPDATA%/Doubao/Application/Doubao.exe]
 data_dir:
   darwin: ~/Library/Application Support/Doubao
+  win: %LOCALAPPDATA%/Doubao/User Data
 port: 9333
 default_target: doubao://doubao-chat/chat
 verified_app_version: 2.40.20
@@ -25,6 +27,8 @@ targets_topology: |
 - 多行 JS 一律先写文件再 `eval "$(cat 文件)"`。
 
 真机验证记录：2026-12-23，macOS，豆包 2.40.20 —— 带参数冷启动 → 端口 9333 在线 → targets 核对 → 真实派发 1 个测试会话共 4 个回合（提示词要求只回复指定字、不调用工具）：从引导页发首条（自动新建会话）、点击发送与 Enter 发送、短回复与 400 行长回复的完成判定、运行中停止、读回复、回引导页，全部按预期 → doctor 通过。测试会话留在了用户的会话列表里。
+
+Windows 验证记录：2026-12-25，Windows 11，豆包 2.41.16（`%LOCALAPPDATA%\Doubao\Application\Doubao.exe`；来源：issue #10 的 Windows 真机报告）—— 那台机器上豆包正带调试口运行（9333 在线）：`doctor doubao` 5/5 passed（带「已安装 2.41.16 / pattern 验证 2.40.20」的版本不一致提醒）、`launch doubao` 在线转复用、`detach doubao` 纯解绑，均按预期。语义操作没有在 Windows 上重验（版本也不一致）——用之前先 doctor、按下面的步骤逐项核对。
 
 动词核对（同日同版本）：targets / eval / click（JS 点击）/ type / key（Enter）/ eval --json；clickAt、screenshot、scroll、ax 没有核对。
 

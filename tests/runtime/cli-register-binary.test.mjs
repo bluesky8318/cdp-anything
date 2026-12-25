@@ -13,7 +13,7 @@ const CLI = fileURLToPath(new URL('../../scripts/cdpa.mjs', import.meta.url));
 test('CLI register --binary：实测路径录入注册表并在成功文案出现；apps 据此显示「注册表实测」', () => {
   const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-cli-rb-'));
   process.env.CDPA_HOME = HOME; // 每 test 文件独立进程，设 env 再动态资源读取是本仓库测试的隔离惯例
-  // CI runner 不装 web-access：cdpa 入口的强依赖检查会 exit 2。register 不上网，给它一个最小假目录过前置检查即可
+  // register 不上网、也不走浏览器后端（桌面 app 直连不需要 proxy）；假 web-access 目录只为与真实机器隔离
   const WA = path.join(HOME, 'fake-web-access', 'scripts');
   fs.mkdirSync(WA, { recursive: true });
   fs.writeFileSync(path.join(WA, 'check-deps.mjs'), 'process.exit(0);\n');

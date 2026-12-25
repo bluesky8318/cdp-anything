@@ -9,7 +9,7 @@ description: >
 license: MIT
 metadata:
   author: bluesky8318
-  version: "0.5.0"
+  version: "1.0.0"
   github: https://github.com/bluesky8318/cdp-anything
 ---
 
@@ -23,15 +23,20 @@ node "<skill 目录>/scripts/cdpa.mjs" <命令>
 
 原则：**脚本执行、agent 指挥**、**launch 从严**、**fail loudly**、**验证输出**。
 
-## 强依赖 web-access
+## 浏览器后端与它的 provider
 
-本 skill 强依赖另一个 skill [web-access](https://github.com/eze-is/web-access)：浏览器后端经它的 proxy 操作，且它是所有命令的前置条件。未安装时所有命令停下（exit 2）并打印安装指引——**把指引原样告诉用户、请用户安装，不要自己装、不要绕过**：
+浏览器型软件（chrome 等浏览器，`backend: web-access`）经**本机的浏览器 CDP proxy** 操作。提供 proxy 的叫 provider，本机装了哪个就用哪个（都装了时 pp-ai-cli 在前，顺序只是 `scripts/browser.mjs` 里的一行）：
+
+- **web-access skill**（公开可装，HTTP API 以它为准）：[eze-is/web-access](https://github.com/eze-is/web-access)
+- **pp-ai-cli**（内置同款 HTTP API 的 proxy）：放进 PATH 或 `~/.bun/bin` 就会被自动发现；装在别处用环境变量 `CDPA_PP_AI_CLI` 指向它的可执行文件
+
+桌面 app（Electron 直连 CDP）的命令**不需要**任何 provider；proxy 已经在跑并已连接时也不需要（不管是谁拉起的）。本机一个 provider 都没有、proxy 又没在跑时，只有浏览器型的命令停下（exit 2）并打印安装指引——**把指引原样告诉用户、请用户安装，不要自己装、不要绕过**：
 
 ```bash
 npx skills add eze-is/web-access -g
 ```
 
-已经装在别的目录时，设置环境变量 `CDPA_WEB_ACCESS_DIR` 指向它（里面应有 `scripts/check-deps.mjs`）。默认查找：`~/.agents/skills/web-access`、`~/.claude/skills/web-access`。
+web-access 装在别的目录时，设置环境变量 `CDPA_WEB_ACCESS_DIR` 指向它（里面应有 `scripts/check-deps.mjs`）。默认查找：`~/.agents/skills/web-access`、`~/.claude/skills/web-access`。选型见 [docs/adr/0005-browser-backend-provider.md](docs/adr/0005-browser-backend-provider.md)。
 
 ## 前置检查（每次会话第一步）
 
@@ -39,7 +44,7 @@ npx skills add eze-is/web-access -g
 node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} 替换为实际 skill 路径
 ```
 
-退出码：`0` 可用；`1` Node 版本过低等环境问题（按输出处理）；`2` web-access 未安装（按上面的指引请用户安装后重试）。检查通过后，在回复里向用户说明：这次会操作哪些 app；浏览器首次使用会弹一次授权窗。
+退出码：`0` 检查完成（没有浏览器后端 provider 也算完成，输出里会写明「浏览器后端：未检测到」）；`1` Node 版本过低等环境问题（按输出处理）。看到「未检测到」而这次任务要操作浏览器型软件：按输出里的指引请用户任装其一后重试；只操作桌面 app 则不受影响。检查通过后，在回复里向用户说明：这次会操作哪些 app；浏览器首次使用会弹一次授权窗。
 
 ## 生命周期纪律
 

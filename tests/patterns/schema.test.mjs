@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadFromDir, BUILTIN_DIR } from '../../scripts/pattern.mjs';
+import { loadFromDir, BUILTIN_DIR, parseFrontmatter } from '../../scripts/pattern.mjs';
 import { validateAppPattern, launchExtraEnv } from '../../scripts/validate.mjs';
 
 // ---------- launch_env（只在特定环境变量下才保留调试开关的 app，如 WorkBuddy 国内版 5.14.0） ----------
@@ -137,4 +137,30 @@ test('target_tiebreak：只认 viewport；default_target 仍须是非空字符�
   assert.ok(bad.errors.some((e) => e.startsWith('target_tiebreak 若声明必须是 viewport')), bad.errors.join('; '));
   const emptyDefault = validateAppPattern(writePattern(t, ['default_target: ""']), { enforceName: false });
   assert.ok(emptyDefault.errors.some((e) => e.startsWith('default_target 若声明必须是非空字符串')), emptyDefault.errors.join('; '));
+});
+
+test('parseFrontmatter：binary.<platform> 下的列表项写法与内联数组等价', () => {
+  const list = `---
+app: winprobe
+binary:
+  win:
+    - C:/Program Files/Google/Chrome/Application/chrome.exe
+    - C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
+targets_topology: |
+  手动带调试口启动
+---
+`;
+  const inline = `---
+app: winprobe
+binary:
+  win: [C:/Program Files/Google/Chrome/Application/chrome.exe, C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe]
+targets_topology: |
+  手动带调试口启动
+---
+`;
+  assert.deepEqual(parseFrontmatter(list).meta.binary, parseFrontmatter(inline).meta.binary);
+  assert.deepEqual(parseFrontmatter(list).meta.binary.win, [
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  ]);
 });

@@ -1,5 +1,5 @@
 // unsupported.test.mjs — 本项目只走 CDP：打不开调试口的软件登记为不支持（patterns/registry.json 的 unsupported），
-// 按名字对上就明确报错，不给「去 discover」的指引。HOME / CDPA_HOME 指到临时目录，web-access 用假目录放行（不碰真软件）
+// 按名字对上就明确报错，不给「去 discover」的指引。HOME / CDPA_HOME 指到临时目录，web-access 用假目录隔离（不碰真软件）
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

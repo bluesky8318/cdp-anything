@@ -20,7 +20,7 @@ CDP 端口（`--remote-debugging-port`）开启期间，**本机任意进程**�
 
 - Chrome 136 起，`--remote-debugging-port` / `--remote-debugging-pipe` 对**默认数据目录**不再生效，必须搭配 `--user-data-dir`——带登录态的日常浏览器无法靠「重启注入」拿到调试口。
 - Chrome 144 起改为 `chrome://inspect/#remote-debugging` 开关 + 授权弹窗；弹窗按**连接**触发：每条新的浏览器级 WebSocket 弹一次，同一条连接上可服务任意多 tab 与命令（社区逐项实测：[trycua/cua#5115](https://github.com/trycua/cua/pull/5115)）。该模式下不提供 `/json/*`。
-- 因此 cdpa 的浏览器后端（`backend: web-access`）不直连浏览器，只复用 web-access proxy 已获授权的那一条长连接；逐命令直连会让用户每条命令被弹一次窗，也绕开了「一次授权」的设计意图。
+- 因此 cdpa 的浏览器后端（`backend: web-access`）不直连浏览器，只复用本机浏览器 CDP proxy（provider：web-access skill 或 pp-ai-cli）已获授权的那一条长连接；逐命令直连会让用户每条命令被弹一次窗，也绕开了「一次授权」的设计意图。
 
 选型与依赖边界见 [ADR-0001](adr/0001-routing-proxy-vs-direct.md)。
 
