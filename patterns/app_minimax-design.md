@@ -19,13 +19,13 @@ targets_topology: |
 - bundle：/Applications/MiniMax Design.app，bundle id com.minimax.hub，版本 4.0.24，Electron 45.2.1（Electron Framework CFBundleVersion）。同机的「MiniMax Code」（com.minimax.agent.cn）是另一个 app，与本 pattern 无关。
 - 启动方式：带启动参数冷启动——`cdpa.mjs launch minimax-design`（执行前确认；会先完全退出正在运行的 MiniMax Design）。调试口开得出来没有前置条件：app.asar 里没有调试开关剥离逻辑（'remote-debugging-port' 仅 1 处、无 stripDebug*/debugSwitchName），2026-12-25 在 4.0.24 真机 launch 一次点着（端口 9337）。
 - 进程形态：主进程之外有两个 gateway 子进程（`…/Contents/MacOS/MiniMax Design …/Contents/Resources/gateway/dist/main.js`）与一个 `opencode serve --hostname 127.0.0.1 --port 55354`；gateway-url 默认 http://127.0.0.1:8001，画布图片走 http://127.0.0.1:8002/api/v3/canvas/…。userData 在 ~/Library/Application Support/@hilo/desktop。
-- 退出行为：CDP Browser.close 会让调试口立刻关闭，但进程退出时间不稳定——实测多数约 4 秒退完，一次拖了几分钟（窗口还在；期间 Apple Event quit 被取消（osascript 报「用户已取消」-128）、SIGTERM 也无效），最终自己退完。`cdpa.mjs stop` 对此会隔一拍重试 Apple quit；若还在拖延窗口里，stop 会报错并列出残留 pid——不要再手动强杀，等它自己退完（或手动 ⌘Q）。
+- 退出行为：CDP Browser.close 会让调试口立刻关闭，但进程退出时间不稳定——实测多数约 4 秒退完，一次拖了几分钟（窗口还在；期间 Apple Event quit 被取消（osascript 报「用户已取消」-128）、SIGTERM 也无效），最终自己退完。`cdpa.mjs detach` 只解绑、不退进程，也不会代为退出——要彻底退出调试实例就手动 ⌘Q。若还在拖延窗口里（Apple Event quit 会被取消），不要再手动强杀，等它自己退完。（2026-12-25 补注：这句原先写的是旧版 `stop` 的行为——隔一拍重试 Apple quit，仍在拖延窗口里就报错并列出残留 pid；`stop` 改名 `detach` 后不再有这套代退逻辑。）
 - 形态：主窗口是三栏本地页——左侧项目库（home-sidebar-*）、中央 React Flow 画布、右侧聊天面板；没有 iframe/webview。DOM 带 data-testid 体系（rf__node-<id>、canvas-v3-viewport-controls、canvas-v3-tool-dock、message-turn-virtualizer、chat-message-assistant-content）与完整的中文 aria-label（新建项目、新建创作页、发送、停止、更多操作…）。
 - 输入框是 TipTap ProseMirror（.message-input-prosemirror），发送按钮 `footer button[aria-label="发送"]` 是唯一的（页面里还有一个隐藏的同名模板按钮，必须用 footer 限定）；输入为空时发送 disabled。
 - 聊天线程是自研虚拟列表：turn 挂在 [data-index] 下，旧 turn 会被回收——历史消息只能读到当前挂载的最近几个 turn。
 - 敏感度：项目名、画布内容、生成产物是用户创作数据。本 pattern 只收录画布与聊天的结构化读写；「整理」（自动排布节点）会移动用户节点、删除节点、切换/新建项目一律不写。
 
-真机验证记录：2026-12-25，macOS，MiniMax Design 4.0.24（Electron 45.2.1）—— 带参数冷启动 → 端口 9337 在线 → targets 核对（2 page + 1 worker，★=主窗口）→ 完整走通 输入 → 发送 → 生成一张图（约 2 分钟）→ 读最终答复与画布新节点 → doctor 3/3 → stop 还原 → 再 launch 复跑 doctor。
+真机验证记录：2026-12-25，macOS，MiniMax Design 4.0.24（Electron 45.2.1）—— 带参数冷启动 → 端口 9337 在线 → targets 核对（2 page + 1 worker，★=主窗口）→ 完整走通 输入 → 发送 → 生成一张图（约 2 分钟）→ 读最终答复与画布新节点 → doctor 3/3 → stop 还原 → 再 launch 复跑 doctor。（记录里的 `stop` 是当时的命令：退出调试实例并恢复正常启动；现在叫 `detach`，只解绑、不退进程。）
 
 动词核对（同日同版本）：targets / eval（主窗口；about:blank 与 worker 没有核对）/ click（CSS，ProseMirror 除外——JS click 不聚焦它）/ clickAt（CSS，真实点击）/ clickXY（空白坐标）/ type / key（meta+a、backspace）/ screenshot / doctor / use / apps。scroll 没有核对（画布平移用拖拽，聊天区自动滚）。
 
@@ -113,4 +113,4 @@ expect: true
 - 生成中的 turn 文本尾部是盲文旋转符 + 轮换提示语，不是回复内容；完成判据用「（已完成）」/「本轮产物」+ busy 变 false。（发现：2026-12-25）
 - 画布节点重叠时 clickAt 帧中心可能选中别的节点：选中后核对 .selected 列表；Escape 取消不了选中，要点空白坐标。（发现：2026-12-25）
 - 旧聊天 turn 会被虚拟列表回收，历史消息读不全——要完整记录就在生成过程中轮询留存。（发现：2026-12-25）
-- `cdpa.mjs stop` 报「调试实例没有完全退出…（Apple Event 退出没有成功：…用户已取消。 (-128)）」时不是「自动化」授权问题——是 app 还在拖延退出流程里取消了 quit 事件。调试口此刻已经关了，进程稍后自己退完（实测 4–5 分钟内，之后 stop 可正常完成或直接正常使用）；不要再强杀。（发现：2026-12-25）
+- 退出调试实例时 Apple Event quit 报「…用户已取消。 (-128)」不是「自动化」授权问题——是 app 还在拖延退出流程里取消了 quit 事件。调试口此刻已经关了，进程稍后自己退完（实测 4–5 分钟内，之后可以正常启动）；不要再强杀。（发现：2026-12-25；同日按 `detach` 语义改写：这条原先写的是旧版 `cdpa.mjs stop` 的报错「调试实例没有完全退出…（Apple Event 退出没有成功：…）」，现在 `detach` 不退进程，不会再走到这一步）

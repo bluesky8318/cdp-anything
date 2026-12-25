@@ -17,6 +17,7 @@
 - **web-access 不再是所有命令的前置条件**（口径来自 Windows 真机验证 [#10](https://github.com/bluesky8318/cdp-anything/cdp-anything/issues/10)）：浏览器型的命令（`backend: web-access`）需要的是本机的浏览器 CDP proxy，提供它的叫 provider——web-access skill（公开可装）或 pp-ai-cli（内置同款 HTTP API 的 proxy），本机装了哪个用哪个（都装了时 pp-ai-cli 在前，顺序只是 `scripts/browser.mjs` 里的一行）。桌面 app（Electron 直连 CDP）的命令不经过它；proxy 已在跑并已连接时也不需要 provider。起因：Windows 真机验证的机器用的是 pp-ai-cli 的 proxy、没装 web-access，旧规则让桌面 app 的命令也全部 exit 2。
 - **exit 2 只给浏览器型的命令**：本机一个 provider 都没有且 proxy 没在跑时，浏览器型的命令 exit 2 并打印两个 provider 各自的安装指引（agent 原样转述给用户，不自己装、不绕过）；有 provider 时是 exit 1 的普通失败，报错写明下一步的拉起命令（web-access：`node <目录>/scripts/check-deps.mjs`；pp-ai-cli：`pp-ai-cli web ensure`）。`apps` 的浏览器行同样指路。`scripts/check-deps.mjs` 不再 exit 2（只有 Node 版本过低才非 0），改为报告「浏览器后端：<provider>」或「未检测到」。
 - **发现规则**：pp-ai-cli → `CDPA_PP_AI_CLI`（可直接指向可执行文件）→ PATH → `~/.bun/bin`（Windows 认 `.exe` / `.cmd`）；web-access → `CDPA_WEB_ACCESS_DIR` → `~/.agents/skills/web-access` → `~/.claude/skills/web-access`。不扫描、不猜。选型与未验证项见 [ADR-0005](docs/adr/0005-browser-backend-provider.md)。
+- **patterns 里残留的 `stop` 旧说法**：MiniMax Design / WorkBuddy / Figma 三份 pattern 里仍有按旧语义描述 `cdpa.mjs stop` 的句子（退出调试实例并恢复正常启动）——改成 `detach` 口径（只解绑、不退进程）；历史验证记录保留原文并加注，WorkBuddy 的 launch 确认文案引文按 2026-12-25 真机输出更新。
 
 ### 新增
 - **apps 安装状态四级链**：● 在线（调试口可连）→ 注册表实测路径 → pattern 惯例候选 → data_dir 数据目录（推断「装过 / 用过」，卸载可能残留）→ ✗ 未安装。`apps` 的 ○ 标注安装依据（`[binary: 注册表实测]` / `[binary: 惯例候选]` / `[data: 数据目录·推断，可能已卸载]`）；未安装与「装了没开」从此可区分，且一套探测逻辑三平台通用（不按平台写分支）。
