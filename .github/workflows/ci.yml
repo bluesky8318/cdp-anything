@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  test-matrix:
     strategy:
       # 一套逻辑三平台都要真跑（runtime 里 win32 有 tasklist 分支等平台路径）
       matrix:
@@ -19,3 +19,11 @@ jobs:
       # 写法必须与 AGENTS.md / CONTRIBUTING.md / README 里的一致：Node 22–24 的 test runner 不认目录参数（会当成文件路径，报 Cannot find module），只能用 glob
       - name: 单测 + pattern 格式校验（仓库是纯 skill，无 package.json；真机 doctor 进不了 CI）
         run: node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'
+
+  # 聚合检查：分支规则（ruleset protect-main）要求的上下文名是裸的 test——matrix job 的检查名带后缀
+  # （test (ubuntu-latest) 等），永远凑不出裸名；这里用同名聚合 job 兜住，以后改矩阵也不用动仓库规则
+  test:
+    needs: test-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo '三平台单测矩阵（test-matrix）已全部通过。'
