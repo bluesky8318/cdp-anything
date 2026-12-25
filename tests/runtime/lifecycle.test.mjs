@@ -159,8 +159,8 @@ test('launch：在跑但没开调试口 → 先确认，再结束旧实例，再
   assert.deepEqual(calls.spawn[0].args.slice(-2), ['--args', `--remote-debugging-port=${port}`]);
   assert.deepEqual(calls.spawn[0].opts.env, { PATH: '/usr/bin:/bin' }); // ELECTRON_RUN_AS_NODE / NODE_OPTIONS 已去掉
   assert.deepEqual(calls.spawn[0].args.slice(4, 8).filter((a, i) => i % 2 === 0), ['--stdout', '--stderr']);
-  for (const logFile of [calls.spawn[0].args[5], calls.spawn[0].args[7]]) { // 启动日志预建且仅本人可读
-    assert.equal(fs.statSync(logFile).mode & 0o777, 0o600);
+  for (const logFile of [calls.spawn[0].args[5], calls.spawn[0].args[7]]) { // 启动日志预建；POSIX 上断言仅本人可读（NTFS 不实现 POSIX 位，读回来恒 0o666，就不断言了）
+    if (process.platform !== 'win32') assert.equal(fs.statSync(logFile).mode & 0o777, 0o600);
     t.after(() => fs.rmSync(logFile, { force: true }));
   }
   assert.equal(s.mode, 'launch');
