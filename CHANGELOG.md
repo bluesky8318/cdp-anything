@@ -11,6 +11,10 @@
 - **launch_env 随实例常驻**：注入的环境变量不再有「恢复正常启动」这一步可还原——要回到平时的环境（如 WorkBuddy 开发态的另一套登录态），手动完全退出 app 后自己正常打开。确认文案已按此口径更新。
 - **安全口径**：实例常驻 = 调试口（本机提权面）持续存在。launch 的确认文案就是风险告知；敏感 app 用完建议手动完全退出。SKILL.md / README / SECURITY / security-notes / lifecycle / troubleshooting 已同步。
 
+### 变更
+
+- **发布流程改为 main / develop**（[ADR-0004](docs/adr/0004-release-process-main-develop.md)）：`main` 只收发版 PR，每个提交对应一个 tag，合并后自动打 tag 并建 release；功能改动经 PR 进 `develop`，合并须经维护者批准。CI 新增 `release-guard`（来源分支与发版前置条件）与 `release.yml`。
+
 ### 新增
 - **apps 安装状态四级链**：● 在线（调试口可连）→ 注册表实测路径 → pattern 惯例候选 → data_dir 数据目录（推断「装过 / 用过」，卸载可能残留）→ ✗ 未安装。`apps` 的 ○ 标注安装依据（`[binary: 注册表实测]` / `[binary: 惯例候选]` / `[data: 数据目录·推断，可能已卸载]`）；未安装与「装了没开」从此可区分，且一套探测逻辑三平台通用（不按平台写分支）。
 - **`register --binary <路径>`**：把本机实测可执行文件路径录入注册表——安装位置各机不同，cdpa 不猜；录入后它优先于 pattern 惯例候选，launch / apps 由此确定「装了」。浏览器型不接受（定位靠 data_dir）。

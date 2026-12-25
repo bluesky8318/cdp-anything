@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 jobs:
@@ -20,10 +20,30 @@ jobs:
       - name: 单测 + pattern 格式校验（仓库是纯 skill，无 package.json；真机 doctor 进不了 CI）
         run: node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'
 
-  # 聚合检查：分支规则（ruleset protect-main）要求的上下文名是裸的 test——matrix job 的检查名带后缀
+  # 聚合检查：分支规则（ruleset protect-main / protect-develop）要求的上下文名是裸的 test——matrix job 的检查名带后缀
   # （test (ubuntu-latest) 等），永远凑不出裸名；这里用同名聚合 job 兜住，以后改矩阵也不用动仓库规则
   test:
     needs: test-matrix
     runs-on: ubuntu-latest
     steps:
       - run: echo '三平台单测矩阵（test-matrix）已全部通过。'
+
+  # 发版闸门：只对目标分支是 main 的 PR 跑（规则集 protect-main 把它设为必需检查）。
+  # main 只收发版，而 GitHub 的规则集没有「限制 PR 来源分支」这条规则——来源（develop / release/* / hotfix/*）
+  # 与前置条件（main 已是来源分支的祖先、版本号更高、CHANGELOG 有这一版、tag 不存在）都在脚本里判，判定逻辑有单测。
+  release-guard:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: 拉全远端分支与 tag（checkout 默认只取这次 PR 的合并结果）
+        run: git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+      - name: 核对来源分支与发版前置条件
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/release-guard.mjs
