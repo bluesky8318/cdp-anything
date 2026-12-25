@@ -22,13 +22,14 @@
 npx skills add bluesky8318/cdp-anything -g
 ```
 
-依赖两样：
+依赖：
 
 - **Node 22+**：只用标准库，零 npm 依赖。
-- **web-access skill（强依赖）**：浏览器后端经它的 proxy 操作；桌面 app 虽由本 skill 直连 CDP，同样以它为前置条件。未安装时所有命令停下（exit 2）并打印安装指引，由用户决定是否安装： proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个实例）时设 `CDPA_WEB_ACCESS_PROXY`。
+- **浏览器后端（可选，非全局强依赖）**：桌面 app 由本 skill 直连 CDP；浏览器后端经本机 `127.0.0.1:3456` 的 CDP proxy 操作，由 `pp-ai-cli`（内置增强版 proxy，优先）或 [web-access](https://github.com/eze-is/web-access) skill 提供，任一即可。两者皆无时只有浏览器后端命令会报错并打印指引。proxy 不在默认地址时设 `CDPA_WEB_ACCESS_PROXY`。
 
   ```bash
-  npx skills add eze-is/web-access -g
+  pp-ai-cli web ensure                 # 方式一：本机已装 pp-ai-cli
+  npx skills add eze-is/web-access -g  # 方式二：安装 web-access skill
   ```
 
 ## 30 秒看懂
@@ -50,7 +51,7 @@ cdpa.mjs launch figma                # 只认调试管道的 app（Figma）：�
 cdpa.mjs wake --hold 5000 &          # 窗口被挡住时页面不推进：先让页面按可见运行（后台保持 5 秒），不抢焦点
 cdpa.mjs screenshot -o /tmp/figma.png && cdpa.mjs detach figma
 
-cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需要 web-access）
+cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需 pp-ai-cli 或 web-access）
 cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 ```
 
@@ -78,7 +79,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 - **darwin（macOS）**：上表全部真机验证过（「验证版本」即真机版本）。
 - **linux**：CI（ubuntu runner）跑通全部单测；真实桌面环境未验。
-- **windows**：CI（windows runner）跑通全部单测；**真实桌面环境未验**——launch 请退、`tasklist` 实例检测、apps 三态、路径解析目前只有单测背书。且 8 个桌面 app 的 binary 候选只有 darwin（win/linux 路径没在真机验证过，按「pattern 只写验证过的事实」暂不写入），在 Windows 上 `apps` 会把它们显示为未安装。请在真实 Windows 环境按 [docs/windows-verification.md](docs/windows-verification.md) 验证，结果以 issue 反馈。
+- **windows**：已在真实 Windows 11 桌面环境验证（2026-12-25，详见 [docs/windows-verification.md](docs/windows-verification.md) 手册口径）：单测全绿；`apps` 三态（● / ○ binary 惯例候选 / ○ data 数据目录推断 / ✗）；pattern 的 win 路径解析（`~`、`%LOCALAPPDATA%`、`%APPDATA%` 等 `%VAR%` 占位，含空格与中文路径）；`launch` 的确认 / 请退（`tasklist` 实例检测，含中文 exe 名）/ 冷启动 / 在线复用 / 端口顺延 / `launch_env` 注入；`transport: pipe` 在 Windows 上直接拒绝（只支持 macOS / Linux）。已按真机实测补 win 候选：`doubao`、`xiaodouya`（binary + data_dir），`workbuddy` 仅 data_dir（Windows 版是版本化目录 + 启动器，binary 候选尚未定、launch 未验）。其余内置 app（`workbuddy-ai` / `zcode` / `minimax-design` / `micloud` / `figma`）本机未安装，win 候选与 launch 仍未在 Windows 真机验证。
 
 ## 目录
 
@@ -86,7 +87,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 |---|---|
 | `SKILL.md` | agent 入口：前置检查、纪律、工作流 |
 | `scripts/cdpa.mjs` | 命令入口（解析参数、分发） |
-| `scripts/check-deps.mjs` | 前置检查：Node 版本、web-access 是否安装、当前会话 |
+| `scripts/check-deps.mjs` | 前置检查：Node 版本、浏览器后端（pp-ai-cli / web-access）、当前会话 |
 | `scripts/cdp.mjs` | CDP 连接层（唯一真正开口说话的模块） |
 | `scripts/lifecycle.mjs` / `registry.mjs` / `resolve.mjs` | 会话与启停 / 注册表与端口 / 名称路由（名字 → 直连端口或 web-access proxy） |
 | `scripts/webaccess.mjs` / `browser.mjs` | 浏览器后端：web-access HTTP API 适配 / 数据目录与授权流程 |
@@ -131,7 +132,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 ## 致谢
 
-- [eze-is/web-access](https://github.com/eze-is/web-access) —— 浏览器通道的形态与连接来源，也是本 skill 的强依赖
+- [eze-is/web-access](https://github.com/eze-is/web-access) —— 浏览器通道的形态与连接来源之一（另一来源是本机 pp-ai-cli 的内置 CDP proxy）
 - [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything)（Apache-2.0）—— 方法论与质量铁律的参照
 
 ## 许可

@@ -23,15 +23,14 @@ node "<skill 目录>/scripts/cdpa.mjs" <命令>
 
 原则：**脚本执行、agent 指挥**、**launch 从严**、**fail loudly**、**验证输出**。
 
-## 强依赖 web-access
+## 浏览器后端：pp-ai-cli 或 web-access（非全局强依赖）
 
-本 skill 强依赖另一个 skill [web-access](https://github.com/eze-is/web-access)：浏览器后端经它的 proxy 操作，且它是所有命令的前置条件。未安装时所有命令停下（exit 2）并打印安装指引——**把指引原样告诉用户、请用户安装，不要自己装、不要绕过**：
+桌面 app 由本 skill 直连 CDP，**不依赖任何外部 proxy**。浏览器后端（`backend: web-access`）经本机 127.0.0.1:3456 的 CDP proxy 操作，可由以下任一提供（优先 pp-ai-cli）：
 
-```bash
-npx skills add eze-is/web-access -g
-```
+- **pp-ai-cli**：内置复刻并增强了 web-access 的 CDP proxy，`pp-ai-cli web ensure` 自动拉起/复用；默认查找 `CDPA_PP_AI_CLI`、`PATH`、`~/.bun/bin/pp-ai-cli`
+- **[web-access](https://github.com/eze-is/web-access) skill**：`CDPA_WEB_ACCESS_DIR` 指向其目录，或默认查找 `~/.agents/skills/web-access`、`~/.claude/skills/web-access`；也可 `npx skills add eze-is/web-access -g`
 
-已经装在别的目录时，设置环境变量 `CDPA_WEB_ACCESS_DIR` 指向它（里面应有 `scripts/check-deps.mjs`）。默认查找：`~/.agents/skills/web-access`、`~/.claude/skills/web-access`。
+两者皆无时，只有浏览器后端命令报错并打印安装指引；桌面 app 命令照常工作。proxy 不在默认地址时设 `CDPA_WEB_ACCESS_PROXY`。
 
 ## 前置检查（每次会话第一步）
 
@@ -39,12 +38,12 @@ npx skills add eze-is/web-access -g
 node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} 替换为实际 skill 路径
 ```
 
-退出码：`0` 可用；`1` Node 版本过低等环境问题（按输出处理）；`2` web-access 未安装（按上面的指引请用户安装后重试）。检查通过后，在回复里向用户说明：这次会操作哪些 app；浏览器首次使用会弹一次授权窗。
+退出码：`0` 可用（stdout 会标明浏览器后端为 pp-ai-cli / web-access / 未检测到）；`1` Node 版本过低等环境问题。检查通过后，在回复里向用户说明：这次会操作哪些 app；浏览器首次使用会弹一次授权窗。
 
 ## 生命周期纪律
 
 - **按名字，不碰端口**：已注册的软件用 `cdpa.mjs use <app>` 切过去，或任意命令加 `--app <app>`；只有「有调试端口但没注册」的目标才用 `cdpa.mjs attach <端口> --app <名称>`（零侵入）
-- **浏览器走 web-access**：chrome / edge 是浏览器型（`backend: web-access`）。首次 `cdpa.mjs register chrome` 会弹**一次**浏览器授权窗——执行前先告知用户；之后所有操作必须 `--target <id|url|title>` 指定 tab（不替用户挑 tab），`key` / `ax` 不可用。未连接时命令会报错并给出下一步——**不要改成直连**（浏览器逐连接弹授权窗）；proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个 web-access 实例）时设环境变量 `CDPA_WEB_ACCESS_PROXY`
+- **浏览器走本机 CDP proxy**：chrome / edge 是浏览器型（`backend: web-access`），经 pp-ai-cli 内置 proxy 或 web-access proxy 操作。首次 `cdpa.mjs register chrome` 会弹**一次**浏览器授权窗——执行前先告知用户；之后所有操作必须 `--target <id|url|title>` 指定 tab（不替用户挑 tab），`key` / `ax` 不可用。未连接时命令会报错并给出下一步——**不要改成直连**（浏览器逐连接弹授权窗）；proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个实例）时设环境变量 `CDPA_WEB_ACCESS_PROXY`
 - **launch 须确认**：`launch` 会完全退出正在用的 app 再注入重启，未保存状态可能丢失——每次都向用户确认后才执行；pattern 标 `attach_only: true`（浏览器）的，launch 会被拒绝，不要尝试。pattern 声明了 `launch_env` 的（app 只在特定环境变量下才保留调试开关，如 WorkBuddy 国内版 5.14.0 的 `NODE_ENV=development`），确认时把注入的变量和 pattern 里记的副作用（如开发态要单独登录一次）一起告诉用户
 - **版本变了要重验**：launch 与 doctor 会把已安装版本和 pattern 的 `verified_app_version` 比对并提示——不一致时先 doctor、再按 pattern 里的语义操作重验，别直接信任旧经验
 - **只走 CDP，不支持就是不支持**：打不开调试口的软件本项目操作不了——`cdpa.mjs use <app>` 遇到已登记为不支持的软件会直接报「不支持 CDP」并给出原因（`cdpa.mjs apps` 末尾也列着）。如实告诉用户，不要改走系统无障碍树、UI 脚本或别的通道去凑

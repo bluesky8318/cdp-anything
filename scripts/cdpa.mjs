@@ -10,7 +10,6 @@ import { resolveApp } from './resolve.mjs';
 import * as wa from './webaccess.mjs';
 import { runDoctor } from './doctor.mjs';
 import { runDiscover } from './discover.mjs';
-import { findWebAccessDir, missingWebAccessMessage } from './browser.mjs';
 import { VERSION } from './version.mjs';
 import { describeKey, parseModifiers } from './keys.mjs';
 import { isTextSelector, jsClickByText, locateExpression, textOf } from './selectors.mjs';
@@ -51,10 +50,10 @@ const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（
 
 两种后端（docs/adr/0001-routing-proxy-vs-direct.md）：
   direct      桌面 app（Electron）：本脚本自己连 CDP 端口，逐命令建连、用完即断
-  web-access  浏览器（chrome 等）：经本机 web-access proxy 的 HTTP API 操作——一条长连接只授权一次；
+  web-access  浏览器（chrome 等）：经本机 CDP proxy（pp-ai-cli 内置或 web-access）的 HTTP API 操作——一条长连接只授权一次；
               proxy 不在/未连接时命令直接报错，不回退直连
 
-强依赖 web-access（另一个 skill）：未安装时所有命令停下并提示安装——先跑 scripts/check-deps.mjs。
+浏览器后端依赖本机 CDP proxy（pp-ai-cli 或 web-access）；桌面 app 直连后端完全不依赖它们——先跑 scripts/check-deps.mjs 查看可用后端。
 
 原则：只面向 agent；launch 从严；fail loudly；验证输出。
 桌面 app 一软件一固定端口（9300-9399 段，注册表登记）；注册表 = 内置 pattern + 用户注册。`;
@@ -220,12 +219,6 @@ async function connForDoctor(name, flags) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { positional, flags } = parseArgs(rest);
-  // 强依赖 web-access：除 help / version 外，未安装就停下并请用户安装（不自动安装、不静默跳过）
-  if (!/^(help|--help|-h|version|--version)$/.test(cmd ?? 'help') && !findWebAccessDir()) {
-    console.error(`✗ ${missingWebAccessMessage()}`);
-    process.exit(2);
-  }
-
   switch (cmd) {
     case undefined:
     case 'help':
@@ -262,9 +255,9 @@ async function main() {
         const src = a.source === 'user' ? 'user' : 'builtin';
         const verified = a.verified ? ` verified=${a.verified}` : '';
         if (a.backend === 'web-access') {
-          console.log(`${mark(a.status)} ${a.name.padEnd(16)} 后端 web-access [${src}]${verified}  ${a.detail ?? ''}${a.browser ? `（${a.browser}）` : ''}`);
+          console.log(`${mark(a)} ${a.name.padEnd(16)} 后端 web-access [${src}]${verified}  ${a.detail ?? ''}${a.browser ? `（${a.browser}）` : ''}`);
           if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}；操作时用 --target <id|url|title> 指定 tab`);
-          else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖 web-access：先运行它的 scripts/check-deps.mjs' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
+          else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖本机 CDP proxy：先运行 pp-ai-cli web ensure（或 web-access 的 scripts/check-deps.mjs）' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
           continue;
         }
         // 离线行的安装来源标注（方案四）：user = register --binary 实测；pattern = 惯例候选命中；data = 数据目录推断（可能已卸载）

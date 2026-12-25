@@ -116,6 +116,16 @@ test('findRunningInstances（win32）：tasklist 按 IMAGENAME 找——同一�
   assert.deepEqual(L.findRunningInstances('C:\\Apps\\Demo.exe', { platform: 'win32', run: () => { throw new Error('boom'); } }), []);
 });
 
+test('findRunningInstances（win32）：中文 Windows 的 tasklist 输出是 GBK（CP936）——按 GBK 兜底解码，中文 exe 名能匹配', () => {
+  // tasklist /FI "IMAGENAME eq 测试应用.exe" /FO CSV /NH 在中文 Windows 上的原始字节（"测试应用.exe","4200","Console","1",...）
+  const gbk = Buffer.from('22b2e2cad4d3a6d3c32e657865222c2234323030222c22436f6e736f6c65222c2231220d0a', 'hex');
+  const run = (cmd, args) => {
+    assert.deepEqual(args, ['/FI', 'IMAGENAME eq 测试应用.exe', '/FO', 'CSV', '/NH']);
+    return { status: 0, stdout: gbk };
+  };
+  assert.deepEqual(L.findRunningInstances('C:\\Apps\\测试应用.exe', { platform: 'win32', run }), [4200]);
+});
+
 test('pidListeningOn 取监听端口的进程；没有或 win32 返回 null', () => {
   const run = () => ({ status: 0, stdout: 'p13089\nn*:9333\n' });
   assert.equal(L.pidListeningOn(9333, { platform: 'darwin', run }), 13089);
@@ -363,6 +373,17 @@ test('readBundleVersion / installedVersion：读 .app 的 CFBundleShortVersionSt
   assert.deepEqual(seen, [['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(BUNDLE, 'Contents', 'Info.plist')]]);
   assert.equal(L.installedVersion(meta, { platform: 'linux', run: () => { throw new Error('linux 不读 Info.plist'); } }), null);
   assert.equal(L.installedVersion({ attach_only: true }, { platform: 'darwin', run: () => { throw new Error('没有 binary 不该调用'); } }), null);
+});
+
+test('installedVersion（win32）：读候选 exe 的 ProductVersion（PowerShell；路径经环境变量传入避开引号问题）；末尾 .0 归一；找不到 exe → null', () => {
+  const meta = { binary: { win: [BIN_MAC] } };
+  const calls = [];
+  const run = (cmd, args, opts) => { calls.push([cmd, args, opts]); return { status: 0, stdout: '5.14.1.0\r\n' }; };
+  assert.equal(L.installedVersion(meta, { platform: 'win32', run }), '5.14.1');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'powershell.exe');
+  assert.equal(calls[0][2].env.CDPA_VERSION_TARGET, BIN_MAC);
+  assert.equal(L.installedVersion({ binary: { win: ['/no/such/app.exe'] } }, { platform: 'win32', run: () => { throw new Error('找不到 exe 不该调用'); } }), null);
 });
 
 test('versionWarning：已安装版本与 pattern 验证过的不一致才提醒；一致、缺任一侧都返回空串', () => {

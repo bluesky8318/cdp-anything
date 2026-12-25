@@ -2,11 +2,13 @@
 app: xiaodouya
 binary:
   darwin: [/Applications/小豆芽.app/Contents/MacOS/小豆芽]
+  win: [%LOCALAPPDATA%/Programs/xiaodouya/小豆芽.exe]
 port: 9223
 attach_only: true
 default_target: 小豆芽
 data_dir:
   darwin: ~/Library/Application Support/小豆芽
+  win: %APPDATA%/小豆芽
 verified_app_version: 4.2.47
 updated: 2026-12-23
 targets_topology: |

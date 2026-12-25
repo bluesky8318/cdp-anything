@@ -2,8 +2,10 @@
 app: doubao
 binary:
   darwin: [/Applications/Doubao.app/Contents/MacOS/Doubao]
+  win: [%LOCALAPPDATA%/Doubao/Application/Doubao.exe]
 data_dir:
   darwin: ~/Library/Application Support/Doubao
+  win: %LOCALAPPDATA%/Doubao/User Data
 port: 9333
 default_target: doubao://doubao-chat/chat
 verified_app_version: 2.40.20

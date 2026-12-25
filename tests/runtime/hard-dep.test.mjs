@@ -1,5 +1,5 @@
-// hard-dep.test.mjs — web-access 是强依赖：未安装时命令入口停下并给出安装指引（help / version 除外）
-// 用子进程跑真实脚本，HOME 指到临时目录，与真实机器上装没装 web-access 无关
+// browser-dep.test.mjs — 浏览器后端不再是全局强依赖：桌面 app 直连无需任何 proxy；浏览器后端由 pp-ai-cli 或 web-access 提供
+// 用子进程跑真实脚本，HOME 指到临时目录，与真实机器上装没装 pp-ai-cli / web-access 无关
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,9 +17,9 @@ function tmpHome(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-// 没有 web-access 的干净环境：HOME 指到空目录、显式变量清空
-function envWithout(home, extra = {}) {
-  return { ...process.env, HOME: home, CDPA_HOME: path.join(home, 'cfg'), CDPA_WEB_ACCESS_DIR: '', ...extra };
+// 干净环境：HOME 指到空目录、显式变量清空、PATH 清空（避免找到本机真实 pp-ai-cli）
+function envClean(home, extra = {}) {
+  return { ...process.env, HOME: home, USERPROFILE: home, PATH: '', CDPA_HOME: path.join(home, 'cfg'), CDPA_WEB_ACCESS_DIR: '', CDPA_PP_AI_CLI: '', CDPA_WEB_ACCESS_PROXY: 'http://127.0.0.1:9', ...extra };
 }
 function run(script, env, ...args) {
   const r = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
@@ -31,45 +31,58 @@ function installFake(home) {
   fs.writeFileSync(path.join(dir, 'scripts', 'check-deps.mjs'), '// fake web-access\n');
   return dir;
 }
+function installFakePpCli(home) {
+  const bin = path.join(home, 'pp-ai-cli');
+  fs.writeFileSync(bin, '// fake pp-ai-cli\n');
+  return bin;
+}
 
-test('强依赖：安装指引写明强依赖、安装命令与 CDPA_WEB_ACCESS_DIR', () => {
+test('后端缺失指引：写明 pp-ai-cli 与 web-access 两条出路和环境变量', () => {
   const m = missingWebAccessMessage();
-  assert.match(m, /强依赖/);
+  assert.match(m, /pp-ai-cli/);
   assert.ok(m.includes(WEB_ACCESS_INSTALL));
   assert.match(m, /CDPA_WEB_ACCESS_DIR/);
+  assert.match(m, /CDPA_PP_AI_CLI/);
 });
 
-test('强依赖：未安装时业务命令 exit 2 并提示安装，命令本身不执行', (t) => {
+test('无后端不阻断：apps 与 check-deps 正常 exit 0，桌面 app 直连可用', (t) => {
   const home = tmpHome(t);
-  const r = run(ENTRY, envWithout(home), 'apps');
-  assert.equal(r.code, 2);
-  assert.match(r.out, /未检测到 web-access/);
-  assert.match(r.out, /npx skills add eze-is\/web-access -g/);
-  assert.doesNotMatch(r.out, /注册表为空/);
-});
-
-test('强依赖：未安装时 help / version 仍可用', (t) => {
-  const home = tmpHome(t);
-  assert.equal(run(ENTRY, envWithout(home), 'help').code, 0);
-  assert.equal(run(ENTRY, envWithout(home), 'version').code, 0);
-});
-
-test('强依赖：未安装时 check-deps exit 2 并给出同一段指引', (t) => {
-  const home = tmpHome(t);
-  const r = run(CHECK, envWithout(home));
-  assert.equal(r.code, 2);
-  assert.match(r.out, /未检测到 web-access/);
-});
-
-test('强依赖：已安装（CDPA_WEB_ACCESS_DIR 指向含 scripts/check-deps.mjs 的目录）时 check-deps 与命令都放行', (t) => {
-  const home = tmpHome(t);
-  const dir = installFake(home);
-  const ok = run(CHECK, envWithout(home, { CDPA_WEB_ACCESS_DIR: dir }));
-  assert.equal(ok.code, 0);
-  assert.match(ok.out, /强依赖/);
-  // chrome 已内置，注册表不再为空；proxy 指到没人监听的端口 → 状态列显示「proxy 未运行」，不碰本机真 proxy
-  const apps = run(ENTRY, envWithout(home, { CDPA_WEB_ACCESS_DIR: dir, CDPA_WEB_ACCESS_PROXY: 'http://127.0.0.1:9' }), 'apps');
+  const env = envClean(home);
+  const apps = run(ENTRY, env, 'apps');
   assert.equal(apps.code, 0);
   assert.match(apps.out, /chrome[\s\S]*后端 web-access[\s\S]*proxy 未运行/);
   assert.doesNotMatch(apps.out, /注册表为空/);
+  const check = run(CHECK, env);
+  assert.equal(check.code, 0);
+  assert.match(check.out, /浏览器后端：未检测到/);
+});
+
+test('浏览器后端缺 proxy 时才报错并给出安装指引（fail loudly 收敛到浏览器后端）', (t) => {
+  const home = tmpHome(t);
+  const r = run(ENTRY, envClean(home), 'use', 'chrome');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /pp-ai-cli[\s\S]*web-access/);
+});
+
+test('help / version 仍可用', (t) => {
+  const home = tmpHome(t);
+  assert.equal(run(ENTRY, envClean(home), 'help').code, 0);
+  assert.equal(run(ENTRY, envClean(home), 'version').code, 0);
+});
+
+test('pp-ai-cli 或 web-access 任一存在即识别为浏览器后端', (t) => {
+  const home = tmpHome(t);
+  const pp = installFakePpCli(home);
+  const ppRes = run(CHECK, envClean(home, { CDPA_PP_AI_CLI: pp }));
+  assert.equal(ppRes.code, 0);
+  assert.match(ppRes.out, /浏览器后端：pp-ai-cli/);
+
+  const wa = installFake(home);
+  const waRes = run(CHECK, envClean(home, { CDPA_WEB_ACCESS_DIR: wa }));
+  assert.equal(waRes.code, 0);
+  assert.match(waRes.out, /浏览器后端：web-access/);
+
+  const apps = run(ENTRY, envClean(home, { CDPA_WEB_ACCESS_DIR: wa }), 'apps');
+  assert.equal(apps.code, 0);
+  assert.match(apps.out, /chrome[\s\S]*后端 web-access[\s\S]*proxy 未运行/);
 });

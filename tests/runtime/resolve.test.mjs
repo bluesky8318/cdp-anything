@@ -16,7 +16,7 @@ test('backendOf：没写 backend 就是 direct', () => {
 });
 
 test('resolveApp：未注册 → 报错并给出两条注册路径', async () => {
-  await assert.rejects(() => resolveApp('nope', { entries: [] }), /「nope」未注册[\s\S]*cdpa\.mjs register nope[\s\S]*浏览器：cdpa\.mjs register chrome（需要 web-access）/);
+  await assert.rejects(() => resolveApp('nope', { entries: [] }), /「nope」未注册[\s\S]*cdpa\.mjs register nope[\s\S]*浏览器：cdpa\.mjs register chrome（需 pp-ai-cli 或 web-access 提供 CDP proxy）/);
 });
 
 test('resolveApp（direct）：注册端口在线 → 直接返回端口与内核版本', async () => {
@@ -71,10 +71,17 @@ test('resolveApp（web-access）：已连接 → 返回 proxy 与浏览器显示
   assert.deepEqual(r, { app: 'chrome', backend: 'web-access', proxy: 'http://127.0.0.1:3456', browser: 'Chrome', source: 'user' });
 });
 
-test('resolveApp（web-access）：proxy 未运行 → 报错写明「强依赖」与下一步', async () => {
+test('resolveApp（web-access）：proxy 未运行 → 报错写明本机 CDP proxy 与 web-access 下一步', async () => {
   await assert.rejects(
-    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: '/wa' }),
-    /这一路依赖 web-access（强依赖）[\s\S]*下一步：node \/wa\/scripts\/check-deps\.mjs/,
+    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: '/wa', ppCli: null }),
+    /这一路依赖本机 CDP proxy（pp-ai-cli 或 web-access）[\s\S]*下一步：node \/wa\/scripts\/check-deps\.mjs/,
+  );
+});
+
+test('resolveApp（web-access）：有 pp-ai-cli 时下一步指向 pp-ai-cli web ensure', async () => {
+  await assert.rejects(
+    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: null, ppCli: '/bin/pp-ai-cli' }),
+    /下一步：运行 pp-ai-cli web ensure（\/bin\/pp-ai-cli）/,
   );
 });
 

@@ -4,6 +4,7 @@ binary:
   darwin: [/Applications/WorkBuddy.app/Contents/MacOS/Electron]
 data_dir:
   darwin: ~/Library/Application Support/WorkBuddy
+  win: %APPDATA%/WorkBuddy
 port: 9334
 default_target: WorkBuddy
 launch_env:
