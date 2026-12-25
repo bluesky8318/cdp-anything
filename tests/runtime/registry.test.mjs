@@ -106,8 +106,9 @@ test('installSignal：注册表实测 binaryPath 最优先；实测路径失效�
   // 实测路径失效 → 落到 ③ pattern 候选
   const decl = { binary: { [process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win' : 'linux']: [bin] } };
   assert.deepEqual(installSignal({ binaryPath: '/no/such/tool' }, decl), { installed: true, src: 'pattern' });
-  // ④ 只有 data_dir 命中 → data（推断）
-  assert.deepEqual(installSignal(null, { data_dir: { darwin: dir } }), { installed: true, src: 'data' });
+  // ④ 只有 data_dir 命中 → data（推断）；键用当前平台（CI 矩阵每个 runner 都要命中，别写死 darwin）
+  const KEY = process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win' : 'linux';
+  assert.deepEqual(installSignal(null, { data_dir: { [KEY]: dir } }), { installed: true, src: 'data' });
   // ⑤ 声明了候选但全不存在 → false
   assert.deepEqual(installSignal(null, { binary: { darwin: ['/no/such/a'] } }), { installed: false, src: null });
   // 无声明 / 无 pattern → null（无从判断，不冤枉）
