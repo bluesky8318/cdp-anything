@@ -21,10 +21,33 @@
 
 ## 贡献 runtime / skill / 文档
 
-- 所有改动（**维护者自己也不例外**）都经 PR 合入 `main`：建分支 → 改 → 跑测试 → 开 PR（标题写成英文 conventional commit，正文按模板）→ CI 通过后 squash 合并（仓库只允许 squash；已开启合并后自动删除 head 分支，找回用 PR 页的 Restore branch）。`main` 由规则集保护，直接 push 会被拒绝——这是有意的：开源用户随时拿到的 `main` 都是过了 CI 的
+- 所有改动（**维护者自己也不例外**）都经 PR 合入 `develop`：从 develop 建分支 → 改 → 跑测试 → `gh pr create --base develop`（仓库默认分支是 main，漏写 `--base` 会落到 main，被 `release-guard` 拒绝）→ CI 通过后由维护者批准并 squash 合并。`main` 只收发版 PR：来源必须是 `develop` / `release/*` / `hotfix/*`，并由 CI 的 `release-guard` 核对前置条件；`main` 与 `develop` 都由规则集保护，直接 push 会被拒绝——这是有意的：`main` 上的每个提交都是一个发版，开源用户随时拿到的 `main` 都是过了 CI、经维护者验收的。**CI 绿不等于可以合并**：合并要等维护者针对这个 PR 批准。完整规则见 [ADR-0004](docs/adr/0004-release-process-main-develop.md)
 - 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` 全绿；涉及真实 app 的验证连真机，缺失即失败；web-access 是强依赖，涉及它的行为改动要有测试
-- CI 跑在 ubuntu + Node 22 上，真机验证却大多在 macOS 上做——涉及平台的用例要把平台显式传进去，别默认宿主。想在 macOS 上先复现 CI 那边的平台差异，用预载脚本把 `process.platform` 伪装成 linux 再跑一遍：`echo "Object.defineProperty(process, 'platform', { value: 'linux' });" > /tmp/spoof-linux.cjs && node --require /tmp/spoof-linux.cjs --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'`
-- 提交信息：英文 conventional commits；发版流程见 `AGENTS.md` 的「工作约定」与 `CHANGELOG.md`
+- CI 跑在 ubuntu / macos / windows + Node 22 上，真机验证却大多在 macOS 上做——涉及平台的用例要把平台显式传进去，别默认宿主。想在 macOS 上先复现 CI 那边的平台差异，用预载脚本把 `process.platform` 伪装成 linux 再跑一遍：`echo "Object.defineProperty(process, 'platform', { value: 'linux' });" > /tmp/spoof-linux.cjs && node --require /tmp/spoof-linux.cjs --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'`
+- 提交信息：英文 conventional commits；发版与回合的步骤见下文与 [ADR-0004](docs/adr/0004-release-process-main-develop.md)，每一版记在 `CHANGELOG.md`
+
+## 发版与回合（维护者）
+
+发版 = 把 `develop` 上已验收的代码以一个 squash 提交放进 `main`，随即在 main 的新提交上打附注 tag。完整规则见 [ADR-0004](docs/adr/0004-release-process-main-develop.md)。
+
+1. 确认 `develop` 已包含 main 的最新提交（上一次回合做过），且已通过验收
+2. 从 develop 切 `release/vX.Y.Z`：改 `scripts/version.mjs` 与 `SKILL.md` 的 `metadata.version`（两处一致），在 `CHANGELOG.md` 顶部补 `## [X.Y.Z] - 日期`，提 PR 到 `main`（标题 `chore(release): vX.Y.Z`）
+3. CI 的 `release-guard` 会核对来源分支与前置条件；都绿、且你真机验收过这份代码后再批准合并
+4. 合并后 `release.yml` 自动打 tag、建 GitHub release——`git describe --tags main` 精确等于 `vX.Y.Z`
+5. 回合（把发版提交带回 develop，下一个发版 PR 的 diff 才不会越滚越大）——用 **merge commit**，不能用 squash：
+
+   ```bash
+   git fetch origin
+   git checkout -b chore/backmerge-vX.Y.Z origin/develop
+   git merge --no-ff origin/main -m "chore: back-merge main into develop after vX.Y.Z"
+   git push -u origin chore/backmerge-vX.Y.Z
+   gh pr create --base develop --title "chore: back-merge main into develop after vX.Y.Z"
+   # CI 绿、维护者同意后：gh pr merge <编号> --merge（不要 --squash）
+   ```
+
+   CHANGELOG 若冲突，两边都留：`## [X.Y.Z]` 小节来自 main，它上面新的 `## [Unreleased]` 里是 develop 在发版之后新增的条目。
+
+补丁：从 `main` 切 `hotfix/vX.Y.Z`（修复 + 版本号 + CHANGELOG），PR 到 main，其余同上；不会带上 develop 上未发版的功能。
 
 ## 报告问题
 

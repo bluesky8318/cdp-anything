@@ -22,6 +22,8 @@
 npx skills add bluesky8318/cdp-anything -g
 ```
 
+`main` 上的每个提交都是一个发版（提交与 tag 一一对应），所以这条命令装到的永远是最新版；要试还没发版的改动，把地址写成 `bluesky8318/cdp-anything@develop`。
+
 依赖两样：
 
 - **Node 22+**：只用标准库，零 npm 依赖。
@@ -125,8 +127,9 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制、对 web-access 的依赖说明
 - [docs/adr/0002-debug-pipe-bridge-and-wake.md](docs/adr/0002-debug-pipe-bridge-and-wake.md) —— 调试管道桥接（transport: pipe）、默认 target 的过滤 / 决胜规则、wake
 - [docs/adr/0003-cdp-only-and-launch-env.md](docs/adr/0003-cdp-only-and-launch-env.md) —— 只走 CDP（打不开调试口就登记为不支持，不换通道）、pattern 的 `launch_env`
+- [docs/adr/0004-release-process-main-develop.md](docs/adr/0004-release-process-main-develop.md) —— 发布流程：main 只收发版、功能走 develop、合并须经用户批准、自动打 tag 与回合
 - [docs/windows-verification.md](docs/windows-verification.md) —— Windows 真机验证手册：按层执行、以 issue 反馈结果
-- [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：所有改动（包括维护者）都经 PR 合入 `main`、CI 通过才合并；pattern PR 须附真机 doctor 全绿输出
+- [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：功能改动经 PR 进 `develop`，`main` 只收发版；合并须经维护者批准；pattern PR 须附真机 doctor 全绿输出
 - [CHANGELOG.md](CHANGELOG.md) —— 每个版本改了什么
 
 ## 致谢

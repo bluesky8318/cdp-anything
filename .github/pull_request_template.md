@@ -1,6 +1,7 @@
 <!--
-PR 标题请写成英文 conventional commit（feat: / fix: / docs: / chore: / test: / ci:）。合并用 squash，标题就是 main 上的提交说明。
-main 由规则集保护：必须经 PR 且 CI 通过才能合并，维护者也不例外。
+功能改动请把目标分支设为 develop：gh pr create --base develop（仓库默认分支是 main，漏写会落到 main，被 release-guard 拒绝）。
+PR 标题请写成英文 conventional commit（feat: / fix: / docs: / chore: / test: / ci:）。合并用 squash，标题就是目标分支上的提交说明。
+main 与 develop 都由规则集保护：必须经 PR 且 CI 通过；CI 绿不等于可以合并——要等维护者批准。发版流程见 docs/adr/0004-release-process-main-develop.md。
 -->
 
 ## 改了什么
