@@ -29,7 +29,7 @@
 ## 工作约定
 
 - 开发：改完即生效（入口 `node scripts/cdpa.mjs <命令>`）；测试 `node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'`（Node 22–24 的 test runner 不认目录参数，只能用 glob；写法与 `.github/workflows/ci.yml` 保持一致）；pattern 格式校验在 `tests/patterns/`。
-- 提交走 PR（维护者自己也不例外）：`main` 由仓库规则集保护——必须经 PR、CI 的 `test` 检查通过才能合并，禁止 force push 与删除，没有任何 bypass，直接 push 会被拒绝。改动一律从分支提 PR（分支名 `<type>/<简述>`），PR 标题写成英文 conventional commit（`feat:` `fix:` `docs:` `chore:` `test:` `ci:`），squash 合并后它就是 main 上的提交说明；PR 正文按模板写清改了什么、为什么、怎么验证的（测试数字；涉及真实 app 的附 `cdpa.mjs doctor <app>` 输出与版本号）；`gh pr checks <编号> --watch` 等绿了再合并。
+- 提交走 PR（维护者自己也不例外）：`main` 由仓库规则集保护——必须经 PR、CI 的 `test` 检查通过才能合并，禁止 force push 与删除，没有任何 bypass，直接 push 会被拒绝。改动一律从分支提 PR（分支名 `<type>/<简述>`），PR 标题写成英文 conventional commit（`feat:` `fix:` `docs:` `chore:` `test:` `ci:`），squash 合并后它就是 main 上的提交说明；PR 正文按模板写清改了什么、为什么、怎么验证的（测试数字；涉及真实 app 的附 `cdpa.mjs doctor <app>` 输出与版本号）；`gh pr checks <编号> --watch` 等绿了再合并。仓库设置只允许 squash 合并（squash 提交说明默认取 PR 标题），并开启了「合并后自动删除 head 分支」——分支是一次性的，合并即被 GitHub 删掉，找回用 PR 页的 Restore branch。
 - 发版：版本号只改 `scripts/version.mjs` 与 `SKILL.md` 的 metadata.version（两处一致，有测试守着），并在 `CHANGELOG.md` 顶部补这一版；PR 标题写 `chore(release): vX.Y.Z`，合并后在 main 的那个提交上打附注 tag，再 `gh release create`（正文取 CHANGELOG 对应小节）；不发 npm。
 - pattern PR：必须附本地 `cdpa.mjs doctor <app>` 全绿输出 + app 版本号；不出现个人用户名/家目录/账号（binary 路径写平台惯例候选数组，darwin/linux/windows 分列）。
 - 闭源商业 app 的 pattern：README 与 SECURITY 声明适用（仅供自动化自己的设备与账号），敏感 app 默认只读操作。
