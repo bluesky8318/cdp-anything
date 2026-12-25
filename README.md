@@ -62,7 +62,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 | 软件 | 类型 | pattern 里验证过的操作 | 验证版本 | 备注 |
 |---|---|---|---|---|
-| 小豆芽 | `xiaodouya` | 账号清单与筛选、导航分组、读内嵌的平台后台页面 | 4.2.47 | 自己开调试口（attach_only），cdpa 永不 launch |
+| 小豆芽 | `xiaodouya` | 账号清单与筛选、导航分组、读内嵌的平台后台页面 | 4.2.49 | 自己开调试口（attach_only），cdpa 永不 launch |
 | 小米云服务 | `micloud` | 云相册：按月读照片数与清单、相册清单、预览详情（只读） | 3.0.2 | 模块页是独立 webview，要指定 `--target` |
 | 豆包 | `doubao` | 派发任务、等完成、读回复、运行中停止、切换会话 | 2.40.20 | 对话模式；agent 类，发送消耗额度 |
 | ZCode | `zcode` | 派发任务、排队、停止、读回复 | 4.2.1 | agent 类，发送消耗额度 |

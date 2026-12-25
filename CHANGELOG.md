@@ -13,6 +13,7 @@
 
 ### 变更
 
+- **小豆芽 pattern 重验到 4.2.49**：doctor 3/3；账号清单、展开 / 折叠、按账号名筛选、导航分组、截图在 4.2.49 上重验通过，补了几条新观察（筛选生效后重开浮层会预填关键词、「取消」保留筛选、浮层开关动画期间别连点、「确定」带了间距类、地址栏变成可编辑）；读内嵌 webview 那条没有重验（当时没有打开的平台后台标签页）。
 - **发布流程改为 main / develop**（[ADR-0004](docs/adr/0004-release-process-main-develop.md)）：`main` 只收发版 PR，每个提交对应一个 tag，合并后自动打 tag 并建 release；功能改动经 PR 进 `develop`，合并须经维护者批准。CI 新增 `release-guard`（来源分支与发版前置条件）与 `release.yml`。
 - **web-access 不再是所有命令的前置条件**（口径来自 Windows 真机验证 [#10](https://github.com/bluesky8318/cdp-anything/cdp-anything/issues/10)）：浏览器型的命令（`backend: web-access`）需要的是本机的浏览器 CDP proxy，提供它的叫 provider——web-access skill（公开可装）或 pp-ai-cli（内置同款 HTTP API 的 proxy），本机装了哪个用哪个（都装了时 pp-ai-cli 在前，顺序只是 `scripts/browser.mjs` 里的一行）。桌面 app（Electron 直连 CDP）的命令不经过它；proxy 已在跑并已连接时也不需要 provider。起因：Windows 真机验证的机器用的是 pp-ai-cli 的 proxy、没装 web-access，旧规则让桌面 app 的命令也全部 exit 2。
 - **exit 2 只给浏览器型的命令**：本机一个 provider 都没有且 proxy 没在跑时，浏览器型的命令 exit 2 并打印两个 provider 各自的安装指引（agent 原样转述给用户，不自己装、不绕过）；有 provider 时是 exit 1 的普通失败，报错写明下一步的拉起命令（web-access：`node <目录>/scripts/check-deps.mjs`；pp-ai-cli：`pp-ai-cli web ensure`）。`apps` 的浏览器行同样指路。`scripts/check-deps.mjs` 不再 exit 2（只有 Node 版本过低才非 0），改为报告「浏览器后端：<provider>」或「未检测到」。
