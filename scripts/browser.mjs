@@ -1,6 +1,8 @@
 // browser.mjs — 浏览器型 pattern（backend: web-access）的注册前置流程
-// 定位数据目录 → 判断远程调试是否已开（只读文件 + TCP 探测，不建 WebSocket、不弹窗）→ 经 web-access 前置检查申请授权 → 验证连接
+// 定位数据目录 → 判断远程调试是否已开（只读文件 + TCP 探测，不建 WebSocket、不弹窗）→ 经浏览器后端的前置检查拉起 proxy 并申请授权 → 验证连接
 // 「申请授权」会弹一次浏览器授权窗：只在 register 时发生；其余命令只复用已有连接，绝不自己发起
+// 浏览器后端 = 本机的浏览器 CDP proxy（HTTP API 以 web-access 的为准，见 webaccess.mjs）。谁提供这个 proxy 叫 provider：web-access skill（公开可装）
+// 或 pp-ai-cli（内置 proxy，本机已装就自动复用）。只有浏览器型的命令需要它；桌面 app 直连 CDP 不经过这里（docs/adr/0005）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,8 +43,18 @@ export async function detectRemoteDebugging(dataDir, { readPort = readActivePort
   return (await taken(port, { timeoutMs: 400 })) ? { port } : null;
 }
 
-// 找 web-access skill 目录：CDPA_WEB_ACCESS_DIR > 常见技能目录。找不到返回 null（不猜、不自动安装）
-export function findWebAccessDir({ env = process.env, home = os.homedir(), exists = fs.existsSync } = {}) {
+// 家目录：Windows 看 USERPROFILE，其余看 HOME；都没设才退回 os.homedir()
+export function defaultHome(env = process.env) {
+  return env.USERPROFILE || env.HOME || os.homedir();
+}
+
+// provider 的发现顺序：排在前的在就先用前者。换顺序只改这一行（docs/adr/0005）
+export const PROVIDER_ORDER = ['pp-ai-cli', 'web-access'];
+export const CDPA_WEB_ACCESS_DIRS = 'CDPA_WEB_ACCESS_DIR、~/.agents/skills/web-access、~/.claude/skills/web-access';
+export const CDPA_PP_AI_CLI_DIRS = 'CDPA_PP_AI_CLI、PATH、~/.bun/bin';
+
+// web-access skill 目录：CDPA_WEB_ACCESS_DIR > 常见技能目录。找不到返回 null（不猜、不自动安装）
+export function findWebAccessDir({ env = process.env, home = defaultHome(env), exists = fs.existsSync } = {}) {
   const candidates = [env.CDPA_WEB_ACCESS_DIR, path.join(home, '.agents', 'skills', 'web-access'), path.join(home, '.claude', 'skills', 'web-access')].filter(Boolean);
   for (const dir of candidates) {
     if (exists(path.join(dir, 'scripts', 'check-deps.mjs'))) return path.resolve(dir);
@@ -50,47 +62,98 @@ export function findWebAccessDir({ env = process.env, home = os.homedir(), exist
   return null;
 }
 
-export const CDPA_WEB_ACCESS_DIRS = 'CDPA_WEB_ACCESS_DIR、~/.agents/skills/web-access、~/.claude/skills/web-access';
+// pp-ai-cli 可执行文件：CDPA_PP_AI_CLI（指向可执行文件，或含它的目录）> PATH > ~/.bun/bin。找不到返回 null（不猜、不自动安装）
+export function findPpAiCli({ env = process.env, home = defaultHome(env), exists = fs.existsSync, platform = process.platform } = {}) {
+  const names = platform === 'win32' ? ['pp-ai-cli.exe', 'pp-ai-cli.cmd', 'pp-ai-cli'] : ['pp-ai-cli'];
+  const inDir = (dir) => names.map((n) => path.join(dir, n)).find((p) => exists(p)) ?? null;
+  const explicit = env.CDPA_PP_AI_CLI;
+  if (explicit && exists(explicit)) return path.resolve(explicit); // 直接指向可执行文件
+  const dirs = [explicit, ...String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean), path.join(home, '.bun', 'bin')].filter(Boolean);
+  for (const dir of dirs) {
+    const hit = inDir(dir); // 目录：必须含可执行文件才算（PATH 里的目录本身总是存在，不能当命中）
+    if (hit) return path.resolve(hit);
+  }
+  return null;
+}
 
-// web-access 是强依赖（docs/adr/0001）：未安装时的指引，agent 原样转述给用户即可
+// 按 PROVIDER_ORDER 从已在的 provider 里挑一个；都没有 → provider: null
+export function pickProvider({ ppCli = null, waDir = null } = {}) {
+  const have = { 'pp-ai-cli': Boolean(ppCli), 'web-access': Boolean(waDir) };
+  return { provider: PROVIDER_ORDER.find((p) => have[p]) ?? null };
+}
+
+// 本机的浏览器后端：{ provider, ppCli, waDir }——provider 是选中的那个，ppCli / waDir 是各自找到的路径（找不到为 null）
+export function browserBackend(opts = {}) {
+  const ppCli = findPpAiCli(opts);
+  const waDir = findWebAccessDir(opts);
+  return { ...pickProvider({ ppCli, waDir }), ppCli, waDir };
+}
+
 export const WEB_ACCESS_INSTALL = 'npx skills add eze-is/web-access -g';
-export function missingWebAccessMessage({ dirs = CDPA_WEB_ACCESS_DIRS } = {}) {
+
+// 一个 provider 都没有时的指引：只影响浏览器型的命令（桌面 app 的命令照常）。agent 原样转述给用户即可（docs/adr/0005）
+export function missingBrowserBackendMessage({ dirs = CDPA_WEB_ACCESS_DIRS, cliDirs = CDPA_PP_AI_CLI_DIRS } = {}) {
   return [
-    '未检测到 web-access——cdp-anything 强依赖它，不能跳过。',
-    `请用户安装 web-access skill 后重试：${WEB_ACCESS_INSTALL}`,
-    `如果已经装在别的目录：设置环境变量 CDPA_WEB_ACCESS_DIR 指向那个目录（里面应有 scripts/check-deps.mjs）。已查过：${dirs}。`,
+    '未检测到浏览器 CDP proxy（web-access 或 pp-ai-cli）——浏览器型软件（chrome 等浏览器后端）的命令需要它，不能跳过；桌面 app（Electron 直连 CDP）的命令不受影响。',
+    '请用户任装其一后重试：',
+    '  1. web-access skill（公开可装）：' + WEB_ACCESS_INSTALL,
+    '  2. pp-ai-cli（内置浏览器 CDP proxy）：本机装过的话放进 PATH 或 ~/.bun/bin 就会被自动发现；装在别处用环境变量 CDPA_PP_AI_CLI 指向它的可执行文件。',
+    '已查过：web-access → ' + dirs + '；pp-ai-cli → ' + cliDirs + '。',
   ].join('\n');
 }
 
-function runCheckDeps(waDir, dataDir) {
+// 浏览器型命令在「一个 provider 都没有」时抛它：cdpa.mjs 入口按 code 把退出码定成 2（缺依赖的约定，与其它失败区分）
+export const NO_BROWSER_BACKEND = 'CDPA_NO_BROWSER_BACKEND';
+export function noBackendError(prefix = '') {
+  const e = new Error(prefix ? prefix + '\n' + missingBrowserBackendMessage() : missingBrowserBackendMessage());
+  e.code = NO_BROWSER_BACKEND;
+  return e;
+}
+
+// 拉起 proxy / 申请授权的那条命令，按实际发现的 provider 给（给 agent 照着跑）；没有 provider → null
+export function bootstrapCommand(provider, { ppCli = null, waDir = null, dataDir = null } = {}) {
+  if (provider === 'pp-ai-cli') return 'pp-ai-cli web ensure' + (ppCli ? '（' + ppCli + '）' : '');
+  if (provider === 'web-access') return 'node ' + waDir + '/scripts/check-deps.mjs' + (dataDir ? ' --browser ' + dataDir : '');
+  return null;
+}
+
+// 跑前置检查，按 provider 分流：pp-ai-cli → <可执行文件> web ensure；web-access → node <目录>/scripts/check-deps.mjs [--browser <数据目录>]
+// 不信 exit 0：连没连上以随后的 /health 为准
+export function runBootstrap(target, dataDir, provider) {
   return new Promise((resolve, reject) => {
-    const args = [path.join(waDir, 'scripts', 'check-deps.mjs')];
+    const done = (child) => {
+      child.on('error', reject);
+      child.on('exit', () => resolve());
+    };
+    if (provider === 'pp-ai-cli') {
+      // Windows 的 .cmd / .bat 只能经 shell 启动；路径含空格时要加引号
+      const viaShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(target);
+      if (viaShell) done(spawn('"' + target + '" web ensure', { stdio: 'inherit', shell: true }));
+      else done(spawn(target, ['web', 'ensure'], { stdio: 'inherit' }));
+      return;
+    }
+    const args = [path.join(target, 'scripts', 'check-deps.mjs')];
     if (dataDir) args.push('--browser', dataDir);
-    const child = spawn(process.execPath, args, { stdio: 'inherit' });
-    child.on('error', reject);
-    // 不信 exit 0：连没连上以随后的 /health 为准
-    child.on('exit', () => resolve());
+    done(spawn(process.execPath, args, { stdio: 'inherit' }));
   });
 }
 
-// 确保浏览器已连接：已有连接直接复用；否则跑 web-access 的前置检查（此时浏览器弹一次授权窗），然后等 /health 变成 connected
+// 确保浏览器已连接：已有连接直接复用；否则跑前置检查（web-access 路径此时浏览器弹一次授权窗），然后等 /health 变成 connected
 export async function ensureConnected({
-  proxy = DEFAULT_PROXY, dataDir = null, waDir = findWebAccessDir(),
-  health = getHealth, run = runCheckDeps, log = console.error, waitMs = 90000,
+  proxy = DEFAULT_PROXY, dataDir = null, ppCli = findPpAiCli(), waDir = findWebAccessDir(),
+  health = getHealth, run = runBootstrap, log = console.error, waitMs = 90000,
 } = {}) {
   let h = null;
   try { h = await health({ proxy }); } catch { /* 未运行：交给前置检查拉起 */ }
   let c = classifyHealth(h);
   if (c.usable) return { ...c, reused: true };
-  if (!waDir) {
-    throw new Error(
-      `${h ? `web-access proxy ${c.detail}。` : 'web-access proxy 未运行。'}且找不到 web-access skill 目录（已查 ${CDPA_WEB_ACCESS_DIRS}）。\n` +
-      'web-access 是强依赖：请用户安装 web-access skill（npx skills add eze-is/web-access -g），或设置 CDPA_WEB_ACCESS_DIR 指向它的目录后重试。',
-    );
+  const { provider } = pickProvider({ ppCli, waDir });
+  if (!provider) {
+    throw noBackendError((h ? '浏览器 CDP proxy ' + c.detail + '。' : '浏览器 CDP proxy 未运行。') + '且本机没有能把它拉起来的 provider。');
   }
-  log(`→ 申请浏览器远程调试授权：node ${waDir}/scripts/check-deps.mjs${dataDir ? ` --browser ${dataDir}` : ''}`);
-  log('  浏览器会弹一次授权窗，请点「允许」——只在这一次出现，之后所有命令复用这条连接。');
-  await run(waDir, dataDir);
+  log('→ 拉起浏览器 CDP proxy 并让浏览器就绪：' + bootstrapCommand(provider, { ppCli, waDir, dataDir }));
+  if (provider === 'web-access') log('  浏览器会弹一次授权窗，请点「允许」——只在这一次出现，之后所有命令复用这条连接。');
+  await run(provider === 'pp-ai-cli' ? ppCli : waDir, dataDir, provider);
   const deadline = Date.now() + waitMs;
   let last = null;
   while (Date.now() < deadline) {
@@ -99,7 +162,7 @@ export async function ensureConnected({
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(
-    `等待 ${Math.round(waitMs / 1000)}s 后浏览器仍未连接（最后状态：${last?.state ?? 'proxy 未运行'}）。常见原因：授权窗没有点允许；` +
+    '等待 ' + Math.round(waitMs / 1000) + 's 后浏览器仍未连接（最后状态：' + (last?.state ?? 'proxy 未运行') + '）。常见原因：授权窗没有点允许；' +
     '浏览器未开启远程调试（地址栏打开 chrome://inspect/#remote-debugging 勾选 Allow，Edge 为 edge://inspect/#remote-debugging）；浏览器未运行。',
   );
 }

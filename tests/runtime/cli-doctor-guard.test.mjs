@@ -63,7 +63,7 @@ async function fakeProxy(t, health, evalValue = null) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 async function run(dir, proxy, ...args) {
-  // 与真实机器隔离：假的 web-access 目录满足强依赖检查；proxy 地址指到假服务（或一个没人监听的端口）
+  // 与真实机器隔离：假的 web-access 目录充当浏览器后端 provider（proxy 不在时的「下一步」才用得上）；proxy 地址指到假服务（或一个没人监听的端口）
   const waDir = path.join(dir, 'wa');
   fs.mkdirSync(path.join(waDir, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(waDir, 'scripts', 'check-deps.mjs'), '// fake web-access\n');

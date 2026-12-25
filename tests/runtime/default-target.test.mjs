@@ -39,7 +39,7 @@ async function fakeCdp(t, pages) {
 function home(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-dt-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // 与真实机器隔离：假的 web-access 目录满足强依赖检查（本用例不走 web-access 后端）
+  // 与真实机器隔离：假的 web-access 目录（本用例不走浏览器后端，不需要 proxy）
   const waDir = path.join(dir, 'wa');
   fs.mkdirSync(path.join(waDir, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(waDir, 'scripts', 'check-deps.mjs'), '// fake web-access\n');

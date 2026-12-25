@@ -10,7 +10,7 @@ import { resolveApp } from './resolve.mjs';
 import * as wa from './webaccess.mjs';
 import { runDoctor } from './doctor.mjs';
 import { runDiscover } from './discover.mjs';
-import { findWebAccessDir, missingWebAccessMessage } from './browser.mjs';
+import { bootstrapCommand, browserBackend, NO_BROWSER_BACKEND } from './browser.mjs';
 import { VERSION } from './version.mjs';
 import { describeKey, parseModifiers } from './keys.mjs';
 import { isTextSelector, jsClickByText, locateExpression, textOf } from './selectors.mjs';
@@ -51,10 +51,11 @@ const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（
 
 两种后端（docs/adr/0001-routing-proxy-vs-direct.md）：
   direct      桌面 app（Electron）：本脚本自己连 CDP 端口，逐命令建连、用完即断
-  web-access  浏览器（chrome 等）：经本机 web-access proxy 的 HTTP API 操作——一条长连接只授权一次；
+  web-access  浏览器（chrome 等）：经本机浏览器 CDP proxy（由 web-access skill 或 pp-ai-cli 提供）的 HTTP API 操作——一条长连接只授权一次；
               proxy 不在/未连接时命令直接报错，不回退直连
 
-强依赖 web-access（另一个 skill）：未安装时所有命令停下并提示安装——先跑 scripts/check-deps.mjs。
+浏览器后端：桌面 app（direct）的命令不需要任何 proxy。浏览器型的命令需要一个浏览器 CDP proxy——web-access skill 或 pp-ai-cli，
+  本机已装哪个用哪个；一个都没有时这些命令 exit 2 并打印安装指引（agent：原样转述给用户，不自己装、不绕过）。先跑 scripts/check-deps.mjs 看本机是哪种。
 
 原则：只面向 agent；launch 从严；fail loudly；验证输出。
 桌面 app 一软件一固定端口（9300-9399 段，注册表登记）；注册表 = 内置 pattern + 用户注册。`;
@@ -146,7 +147,7 @@ function withTimeout(promise, ms, message) {
 }
 
 function unsupported(what) {
-  throw new Error(`浏览器后端（web-access）不支持 ${what}——web-access 的 HTTP API 不提供（见 docs/adr/0001-routing-proxy-vs-direct.md）。按键与可访问性树请走 web-access skill 自己的流程，或对桌面 app 用直连后端。`);
+  throw new Error(`浏览器后端（web-access）不支持 ${what}——浏览器后端的 HTTP API（以 web-access 的为准）不提供（见 docs/adr/0001-routing-proxy-vs-direct.md）。按键与可访问性树请走提供 proxy 的那个工具（web-access skill / pp-ai-cli）自己的流程，或对桌面 app 用直连后端。`);
 }
 
 // direct 后端的操作面：同一条 CDP 连接上的原子操作
@@ -220,12 +221,6 @@ async function connForDoctor(name, flags) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { positional, flags } = parseArgs(rest);
-  // 强依赖 web-access：除 help / version 外，未安装就停下并请用户安装（不自动安装、不静默跳过）
-  if (!/^(help|--help|-h|version|--version)$/.test(cmd ?? 'help') && !findWebAccessDir()) {
-    console.error(`✗ ${missingWebAccessMessage()}`);
-    process.exit(2);
-  }
-
   switch (cmd) {
     case undefined:
     case 'help':
@@ -252,7 +247,7 @@ async function main() {
       if (apps.length === 0) {
         console.log('注册表为空（内置 pattern 迭代中，用户注册为 0）。');
         console.log('为本机软件产出 pattern：cdpa.mjs discover <app> → 验证 → cdpa.mjs register <app>');
-        console.log('浏览器：cdpa.mjs register chrome（需要 web-access，见 docs/adr/0001）。');
+        console.log('浏览器：cdpa.mjs register chrome（需要浏览器 CDP proxy：web-access 或 pp-ai-cli，见 docs/adr/0005）。');
         printUnsupported();
         return;
       }
@@ -264,7 +259,14 @@ async function main() {
         if (a.backend === 'web-access') {
           console.log(`${mark(a)} ${a.name.padEnd(16)} 后端 web-access [${src}]${verified}  ${a.detail ?? ''}${a.browser ? `（${a.browser}）` : ''}`);
           if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}；操作时用 --target <id|url|title> 指定 tab`);
-          else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖 web-access：先运行它的 scripts/check-deps.mjs' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
+          else if (a.detail !== 'proxy 未运行') console.log(`    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
+          else {
+            // proxy 不在：下一步按本机实际的 provider 给拉起命令；一个都没有就直说（只影响浏览器型，桌面 app 照常）
+            const { provider, ppCli, waDir } = browserBackend();
+            const cmd = bootstrapCommand(provider, { ppCli, waDir });
+            console.log(cmd ? `    → 浏览器后端依赖本机 CDP proxy（本机 provider：${provider}）：先运行 ${cmd}`
+              : '    → 浏览器后端依赖本机 CDP proxy，本机一个都没有（web-access 或 pp-ai-cli）：装好其一后重试——桌面 app 的命令不受影响');
+          }
           continue;
         }
         // 离线行的安装来源标注（方案四）：user = register --binary 实测；pattern = 惯例候选命中；data = 数据目录推断（可能已卸载）
@@ -288,7 +290,7 @@ async function main() {
 
     case 'register': {
       const name = positional[0];
-      if (!name) throw new Error('用法：cdpa.mjs register <app> [--port <n>] [--binary <可执行文件路径>]（桌面 app 须先 discover 验证并把 pattern 放到 ~/.cdp-anything/patterns/；浏览器如 chrome 需要 web-access）');
+      if (!name) throw new Error('用法：cdpa.mjs register <app> [--port <n>] [--binary <可执行文件路径>]（桌面 app 须先 discover 验证并把 pattern 放到 ~/.cdp-anything/patterns/；浏览器如 chrome 需要浏览器 CDP proxy：web-access 或 pp-ai-cli）');
       const r = await registerApp(name, { port: flags.port ?? null, binaryPath: flags.binary ?? null });
       if (r.backend === 'web-access') {
         console.log(`✓ 已注册浏览器「${r.name}」（后端 web-access：${r.proxy}，${r.reused ? '复用已有连接' : '本次新授权'}；doctor ${r.report.passed}/${r.report.total} passed）`);
@@ -618,5 +620,6 @@ async function main() {
 
 main().catch((e) => {
   console.error(`✗ ${e.message}`);
-  process.exit(1);
+  // 缺浏览器后端（浏览器型命令、本机一个 provider 都没有）：exit 2，与普通失败（1）区分——agent 转述指引、请用户安装，不绕过
+  process.exit(e.code === NO_BROWSER_BACKEND ? 2 : 1);
 });

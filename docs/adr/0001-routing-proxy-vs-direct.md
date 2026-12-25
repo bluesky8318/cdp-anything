@@ -1,6 +1,6 @@
 # ADR-0001 路由形态：常驻 proxy 还是逐命令直连
 
-- 状态：**已采纳**（2026-12-22，方案 C：Electron 直连 + 名称路由，浏览器后端复用 web-access）。**2026-12-23 修订**：改为纯 skill 形态（无 npm 包、无全局命令，只面向 agent），web-access 由「浏览器后端的可选依赖」改为**强依赖**（未安装即停下并提示安装）——见下节「依赖说明」
+- 状态：**已采纳**（2026-12-22，方案 C：Electron 直连 + 名称路由，浏览器后端复用 web-access）。**2026-12-23 修订**：改为纯 skill 形态（无 npm 包、无全局命令，只面向 agent），web-access 由「浏览器后端的可选依赖」改为**强依赖**（未安装即停下并提示安装）——见下节「依赖说明」。**2026-12-25 再修订**：依赖口径由 [ADR-0005](0005-browser-backend-provider.md) 接管——浏览器后端需要的是本机的浏览器 CDP proxy（web-access 或 pp-ai-cli 提供都行），桌面 app 的命令不再以它为前置条件；下文「依赖说明」保留为当时的记录
 - 日期：2026-12-22
 - 关联迭代点：第 3 点（chrome / edge 注册制）、第 4 点（proxy 还是直连）
 - 影响范围：`scripts/cdpa.mjs` 的命令解析、`scripts/cdp.mjs` 的连接层、`scripts/registry.mjs` 的注册模型、内置 pattern 的 frontmatter 字段
@@ -8,6 +8,8 @@
 ## 依赖说明：cdpa 依不依赖 web-access
 
 **依赖，而且是强依赖。**（2026-12-23 修订：此前写的是「浏览器后端的可选依赖」；用户要求改为强依赖并写明白。）本仓库是纯 skill、没有 npm 包，所以这里的依赖指「另一个 skill 必须先装好」。
+
+> 2026-12-25 起本节口径已由 [ADR-0005](0005-browser-backend-provider.md) 修订：只有浏览器型的命令依赖 proxy，且提供 proxy 的不限于 web-access（pp-ai-cli 也行）。下表是修订前的记录，保留备查。
 
 | 用到什么 | 需要 web-access？ | 说明 |
 |---|---|---|
@@ -127,7 +129,7 @@ web-access skill 的 proxy（`127.0.0.1:3456`）已经把「一条长连接服�
 1. 需要跨命令持有状态：事件订阅、网络拦截、拖拽中途停顿、`Runtime` 对象句柄——且无法在单条命令内完成。
 2. 一台机器要同时编排 5 个以上 Electron app 并要求共享会话或集中限流。
 3. Electron 也开始逐连接弹授权（Chromium 的授权策略下沉到 Electron）——每次升级 Electron 应用后留意。
-4. 目标机器上没有 web-access → 已不适用：2026-12-23 起 web-access 是强依赖，未安装时停下并提示用户安装，不再提供 cdpa 自带连接保持器的备选。
+4. 目标机器上没有 web-access → 已不适用：2026-12-23 起 web-access 是强依赖，未安装时停下并提示用户安装，不再提供 cdpa 自带连接保持器的备选。（2026-12-25 再修订：没有 web-access 但有 pp-ai-cli 时浏览器后端照常可用，见 ADR-0005。）
 5. 浏览器后端的能力缺口（key / ax / 透传）在实际 pattern 里反复出现，且 web-access 不打算补端点。
 
 ## 七、浏览器注册制怎么落（迭代点 3）

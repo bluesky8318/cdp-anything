@@ -14,7 +14,7 @@
 
 ## 已知边界
 
-- 浏览器（chrome / edge）**永不由 cdpa 启动**：Chrome 136 起 `--remote-debugging-port` 对默认数据目录失效（官方要求搭配 `--user-data-dir`）；Chrome 144 起改为 `chrome://inspect/#remote-debugging` 开关 + **逐连接授权弹窗**。cdpa 的浏览器后端不直连浏览器，只复用 web-access proxy 已获授权的那一条长连接——授权与连接安全由 web-access 自己的机制约束，cdpa 不扩大它。详见 [docs/security-notes.md](docs/security-notes.md)
+- 浏览器（chrome / edge）**永不由 cdpa 启动**：Chrome 136 起 `--remote-debugging-port` 对默认数据目录失效（官方要求搭配 `--user-data-dir`）；Chrome 144 起改为 `chrome://inspect/#remote-debugging` 开关 + **逐连接授权弹窗**。cdpa 的浏览器后端不直连浏览器，只复用本机浏览器 CDP proxy（provider：web-access skill 或 pp-ai-cli）已获授权的那一条长连接——授权与连接安全由提供 proxy 的那个工具自己的机制约束，cdpa 不扩大它。详见 [docs/security-notes.md](docs/security-notes.md)
 - 主进程不可达：CDP 只到渲染层，无法读取 Node 主进程数据；这既是能力边界也是安全边界
 
 ## 报告漏洞
