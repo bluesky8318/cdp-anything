@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-26
+
 ### 变更（破坏性）
 
 - **`stop` 改名 `detach`，且语义从「还原」改为「纯解绑」**：不再退出调试实例、不再恢复正常启动。launch 起的实例（含 `transport: pipe` 的桥接进程与它 spawn 的 app）在 detach 后照常运行，调试口保持打开，下次 `use` / `launch`（端口在线自动转 attach）/ `attach` 直接复用——免得每次任务都重启 app。没有兼容别名：调用 `stop` 直接报未知命令。
@@ -15,7 +17,7 @@
 
 - **小豆芽 pattern 重验到 4.2.49**：doctor 3/3；账号清单、展开 / 折叠、按账号名筛选、导航分组、截图在 4.2.49 上重验通过，补了几条新观察（筛选生效后重开浮层会预填关键词、「取消」保留筛选、浮层开关动画期间别连点、「确定」带了间距类、地址栏变成可编辑）；读内嵌 webview 那条没有重验（当时没有打开的平台后台标签页）。
 - **发布流程改为 main / develop**（[ADR-0004](docs/adr/0004-release-process-main-develop.md)）：`main` 只收发版 PR，每个提交对应一个 tag，合并后自动打 tag 并建 release；功能改动经 PR 进 `develop`，合并须经维护者批准。CI 新增 `release-guard`（来源分支与发版前置条件）与 `release.yml`。
-- **web-access 不再是所有命令的前置条件**（口径来自 Windows 真机验证 [#10](https://github.com/bluesky8318/cdp-anything/cdp-anything/issues/10)）：浏览器型的命令（`backend: web-access`）需要的是本机的浏览器 CDP proxy，提供它的叫 provider——web-access skill（公开可装）或 pp-ai-cli（内置同款 HTTP API 的 proxy），本机装了哪个用哪个（都装了时 pp-ai-cli 在前，顺序只是 `scripts/browser.mjs` 里的一行）。桌面 app（Electron 直连 CDP）的命令不经过它；proxy 已在跑并已连接时也不需要 provider。起因：Windows 真机验证的机器用的是 pp-ai-cli 的 proxy、没装 web-access，旧规则让桌面 app 的命令也全部 exit 2。
+- **web-access 不再是所有命令的前置条件**（口径来自 Windows 真机验证 [#10](https://github.com/bluesky8318/cdp-anything/issues/10)）：浏览器型的命令（`backend: web-access`）需要的是本机的浏览器 CDP proxy，提供它的叫 provider——web-access skill（公开可装）或 pp-ai-cli（内置同款 HTTP API 的 proxy），本机装了哪个用哪个（都装了时 pp-ai-cli 在前，顺序只是 `scripts/browser.mjs` 里的一行）。桌面 app（Electron 直连 CDP）的命令不经过它；proxy 已在跑并已连接时也不需要 provider。起因：Windows 真机验证的机器用的是 pp-ai-cli 的 proxy、没装 web-access，旧规则让桌面 app 的命令也全部 exit 2。
 - **exit 2 只给浏览器型的命令**：本机一个 provider 都没有且 proxy 没在跑时，浏览器型的命令 exit 2 并打印两个 provider 各自的安装指引（agent 原样转述给用户，不自己装、不绕过）；有 provider 时是 exit 1 的普通失败，报错写明下一步的拉起命令（web-access：`node <目录>/scripts/check-deps.mjs`；pp-ai-cli：`pp-ai-cli web ensure`）。`apps` 的浏览器行同样指路。`scripts/check-deps.mjs` 不再 exit 2（只有 Node 版本过低才非 0），改为报告「浏览器后端：<provider>」或「未检测到」。
 - **发现规则**：pp-ai-cli → `CDPA_PP_AI_CLI`（可直接指向可执行文件）→ PATH → `~/.bun/bin`（Windows 认 `.exe` / `.cmd`）；web-access → `CDPA_WEB_ACCESS_DIR` → `~/.agents/skills/web-access` → `~/.claude/skills/web-access`。不扫描、不猜。选型与未验证项见 [ADR-0005](docs/adr/0005-browser-backend-provider.md)。
 - **patterns 里残留的 `stop` 旧说法**：MiniMax Design / WorkBuddy / Figma 三份 pattern 里仍有按旧语义描述 `cdpa.mjs stop` 的句子（退出调试实例并恢复正常启动）——改成 `detach` 口径（只解绑、不退进程）；历史验证记录保留原文并加注，WorkBuddy 的 launch 确认文案引文按 2026-12-25 真机输出更新。
@@ -102,6 +104,8 @@
 
 0.1.0 是最初的 npm 包形态（注册表、端口分配、smart launch），已被 0.2.0 取代。
 
-[Unreleased]: https://github.com/bluesky8318/cdp-anything/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/bluesky8318/cdp-anything/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.5.0...v1.0.0
+[0.5.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.2.0...v0.3.0
