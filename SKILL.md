@@ -28,7 +28,7 @@ node "<skill 目录>/scripts/cdpa.mjs" <命令>
 本 skill 强依赖另一个 skill [web-access](https://github.com/eze-is/web-access)：浏览器后端经它的 proxy 操作，且它是所有命令的前置条件。未安装时所有命令停下（exit 2）并打印安装指引——**把指引原样告诉用户、请用户安装，不要自己装、不要绕过**：
 
 ```bash
-npx skills add eze-is/web-access
+npx skills add eze-is/web-access -g
 ```
 
 已经装在别的目录时，设置环境变量 `CDPA_WEB_ACCESS_DIR` 指向它（里面应有 `scripts/check-deps.mjs`）。默认查找：`~/.agents/skills/web-access`、`~/.claude/skills/web-access`。

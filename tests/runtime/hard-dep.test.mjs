@@ -44,7 +44,7 @@ test('强依赖：未安装时业务命令 exit 2 并提示安装，命令本身
   const r = run(ENTRY, envWithout(home), 'apps');
   assert.equal(r.code, 2);
   assert.match(r.out, /未检测到 web-access/);
-  assert.match(r.out, /npx skills add eze-is\/web-access/);
+  assert.match(r.out, /npx skills add eze-is\/web-access -g/);
   assert.doesNotMatch(r.out, /注册表为空/);
 });
 

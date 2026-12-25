@@ -60,7 +60,7 @@ export function findWebAccessDir({ env = process.env, home = os.homedir(), exist
 export const CDPA_WEB_ACCESS_DIRS = 'CDPA_WEB_ACCESS_DIR、~/.agents/skills/web-access、~/.claude/skills/web-access';
 
 // web-access 是强依赖（docs/adr/0001）：未安装时的指引，agent 原样转述给用户即可
-export const WEB_ACCESS_INSTALL = 'npx skills add eze-is/web-access';
+export const WEB_ACCESS_INSTALL = 'npx skills add eze-is/web-access -g';
 export function missingWebAccessMessage({ dirs = CDPA_WEB_ACCESS_DIRS } = {}) {
   return [
     '未检测到 web-access——cdp-anything 强依赖它，不能跳过。',
@@ -92,7 +92,7 @@ export async function ensureConnected({
   if (!waDir) {
     throw new Error(
       `${h ? `web-access proxy ${c.detail}。` : 'web-access proxy 未运行。'}且找不到 web-access skill 目录（已查 ${CDPA_WEB_ACCESS_DIRS}）。\n` +
-      'web-access 是强依赖：请用户安装 web-access skill（npx skills add eze-is/web-access），或设置 CDPA_WEB_ACCESS_DIR 指向它的目录后重试。',
+      'web-access 是强依赖：请用户安装 web-access skill（npx skills add eze-is/web-access -g），或设置 CDPA_WEB_ACCESS_DIR 指向它的目录后重试。',
     );
   }
   log(`→ 申请浏览器远程调试授权：node ${waDir}/scripts/check-deps.mjs${dataDir ? ` --browser ${dataDir}` : ''}`);
