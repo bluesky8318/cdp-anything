@@ -17,6 +17,7 @@ const L = await import('../../scripts/lifecycle.mjs');
 const { probeVersion } = await import('../../scripts/cdp.mjs');
 const { isPortTaken, reservedPorts } = await import('../../scripts/registry.mjs');
 const { SESSION_FILE, REGISTRY_FILE } = await import('../../scripts/paths.mjs');
+const { fakeCdpServer, NO_REPLY } = await import('./fixtures/fake-cdp-server.mjs');
 test.after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 
 // 假的 app：可执行文件必须真实存在（resolveBinary 只认「存在且是文件」）；两个平台都放进 .app 里，才能测 darwin 的 open 路径
@@ -280,19 +281,19 @@ test('stop：结束调试实例（会话 pid + 同可执行文件的进程，去
   assert.deepEqual(calls.log, ['terminate', 'spawn']);
   assert.deepEqual([calls.spawn[0].cmd, calls.spawn[0].args], ['open', ['-g', '-a', BUNDLE]]);
   assert.deepEqual(calls.spawn[0].opts.env, { PATH: '/usr/bin:/bin' });
-  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [] });
+  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [], quitNote: '' });
   assert.equal(fs.existsSync(SESSION_FILE), false);
 });
 
 test('stop：调试实例没退干净 → 不启动新实例（单实例锁会把参数移交过去），残留 pid 报给调用方；退干净了才直接拉起', async () => {
   const stuck = harness({ platform: 'linux', terminate: async () => [4242] });
   L.writeSession({ mode: 'launch', port: 9404, app: 'demo', pid: 4242, binary: BIN });
-  assert.deepEqual(await L.stop(L.readSession(), stuck.deps), { stopped: false, relaunched: false, relaunchDetected: false, remaining: [4242] });
+  assert.deepEqual(await L.stop(L.readSession(), stuck.deps), { stopped: false, relaunched: false, relaunchDetected: false, remaining: [4242], quitNote: '' });
   assert.equal(stuck.calls.spawn.length, 0);
 
   const clean = harness({ platform: 'linux', instances: () => (clean.calls.log.includes('spawn') ? [777] : [111, 222]) }); // 拉起之后才有新进程
   L.writeSession({ mode: 'launch', port: 9404, app: 'demo', pid: 4242, binary: BIN });
-  assert.deepEqual(await L.stop(L.readSession(), clean.deps), { stopped: true, relaunched: true, relaunchDetected: true, remaining: [] });
+  assert.deepEqual(await L.stop(L.readSession(), clean.deps), { stopped: true, relaunched: true, relaunchDetected: true, remaining: [], quitNote: '' });
   assert.deepEqual([clean.calls.spawn[0].cmd, clean.calls.spawn[0].args], [BIN, []]); // 不带调试端口
   assert.equal(fs.existsSync(SESSION_FILE), false);
 });
@@ -301,14 +302,15 @@ test('stop：调试实例没退干净 → 不启动新实例（单实例锁会�
 
 function fakeWs(behaviour = {}) {
   const sent = [];
+  const closed = [];
   const Impl = function FakeWebSocket(url) {
     this.url = url;
     this.send = (data) => { sent.push(JSON.parse(data)); behaviour.onSend?.(this); };
-    this.close = () => {};
+    this.close = () => { closed.push(1); };
     if (behaviour.throwOnConstruct) throw new Error('boom');
     queueMicrotask(() => (behaviour.error ? this.onerror?.({ message: 'ws error' }) : this.onopen?.()));
   };
-  return { Impl, sent };
+  return { Impl, sent, closed };
 }
 
 test('requestCdpClose：端口不通 / 对端不是 CDP / 没有 WebSocket 实现 → false，不发任何东西', async () => {
@@ -324,11 +326,29 @@ test('requestCdpClose：连上浏览器级端点后只发一条 Browser.close，
   const ok = fakeWs();
   assert.equal(await L.requestCdpClose(9334, { fetchFn: async () => ({ ok: true, json: async () => ({ webSocketDebuggerUrl: 'ws://127.0.0.1:9334/devtools/browser/abc' }) }), WebSocketImpl: ok.Impl }), true);
   assert.deepEqual(ok.sent, [{ id: 1, method: 'Browser.close' }]);
+  await new Promise((r) => setTimeout(r, 400)); // 成功路径延迟 250ms 才关连接
+  assert.equal(ok.closed.length, 1, '成功路径也要关连接：app 不认 Browser.close 且不断开时，挂着的句柄会让 CLI 打印完结果还停不住');
   const err = fakeWs({ error: true });
   assert.equal(await L.requestCdpClose(9334, { fetchFn: async () => ({ ok: true, json: async () => ({ webSocketDebuggerUrl: 'ws://x' }) }), WebSocketImpl: err.Impl }), false);
   assert.deepEqual(err.sent, []);
+  await new Promise((r) => setTimeout(r, 20)); // close 走 setTimeout(0)，等它跑完
+  assert.equal(err.closed.length, 1);
   const boom = fakeWs({ throwOnConstruct: true });
   assert.equal(await L.requestCdpClose(9334, { fetchFn: async () => ({ ok: true, json: async () => ({ webSocketDebuggerUrl: 'ws://x' }) }), WebSocketImpl: boom.Impl }), false);
+});
+
+test('requestCdpClose：真 WebSocket、对端收下 Browser.close 却既不回应也不断开 → 客户端也要主动断开（2026-12-25 实测 MiniMax Design 4.0.24：不关会挂住 CLI 进程约 3 分钟）', { timeout: 15000 }, async () => {
+  const server = await fakeCdpServer({ handlers: { 'Browser.close': () => NO_REPLY } });
+  try {
+    assert.equal(await L.requestCdpClose(server.port), true);
+    const released = await Promise.race([
+      (async () => { while (server.sockets.size > 0) await new Promise((r) => setTimeout(r, 50)); return true; })(),
+      new Promise((r) => setTimeout(() => r(false), 5000)),
+    ]);
+    assert.equal(released, true, '客户端必须自己断开，不能指望对端');
+  } finally {
+    await server.close();
+  }
 });
 
 test('stop：CDP 请退成功且进程随之退出 → 不发信号，直接恢复正常启动（2026-12-23 实测 WorkBuddy：SIGTERM 退不掉、Browser.close 0.5 秒内退）', async () => {
@@ -338,7 +358,7 @@ test('stop：CDP 请退成功且进程随之退出 → 不发信号，直接恢�
   assert.deepEqual(calls.terminate, [], '自己退了就不该发信号');
   assert.deepEqual(calls.log, ['spawn']);
   assert.deepEqual([calls.spawn[0].cmd, calls.spawn[0].args], ['open', ['-g', '-a', BUNDLE]]); // 不带调试端口
-  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [] });
+  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [], quitNote: '' });
 });
 
 test('stop：恢复启动后要等到进程出现才算恢复——出现得晚就轮询等；一直不出现 → relaunchDetected=false（2026-12-23 实测 WorkBuddy：stop 刚返回时进程还没起来）', async () => {
@@ -346,14 +366,14 @@ test('stop：恢复启动后要等到进程出现才算恢复——出现得晚�
   const late = harness({ terminate: async (name, pids) => { late.calls.terminate.push({ name, pids }); late.calls.log.push('terminate'); return []; }, instances: (() => { let n = 0; return () => { n++; return n <= 2 ? [] : [777]; }; })() });
   L.writeSession({ mode: 'launch', port: 9405, app: 'demo', pid: 4242, binary: BIN });
   const r = await L.stop(L.readSession(), { ...late.deps, relaunchWaitMs: 2000 });
-  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [] });
+  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [], quitNote: '' });
 
   const never = harness({ instances: () => [], terminate: async () => [] });
   L.writeSession({ mode: 'launch', port: 9405, app: 'demo', pid: 4242, binary: BIN });
   const started = Date.now();
   const r2 = await L.stop(L.readSession(), { ...never.deps, relaunchWaitMs: 400 });
   assert.ok(Date.now() - started >= 400, '等满 relaunchWaitMs 才放弃');
-  assert.deepEqual(r2, { stopped: true, relaunched: true, relaunchDetected: false, remaining: [] });
+  assert.deepEqual(r2, { stopped: true, relaunched: true, relaunchDetected: false, remaining: [], quitNote: '' });
 });
 
 test('stop：CDP 请退后进程仍在（等满 closeWaitMs）→ 回落 SIGTERM；退不掉就不拉新实例、把残留 pid 报出来', async () => {
@@ -364,7 +384,7 @@ test('stop：CDP 请退后进程仍在（等满 closeWaitMs）→ 回落 SIGTERM
   assert.ok(Date.now() - started >= 250, '要等满 closeWaitMs 才回落');
   assert.deepEqual(stuck.calls.terminate, [{ name: '调试实例', pids: [4242] }]);
   assert.equal(stuck.calls.spawn.length, 0, '旧实例还在时不拉新实例（单实例锁会把启动移交给它，调试口继续开着）');
-  assert.deepEqual(r, { stopped: false, relaunched: false, relaunchDetected: false, remaining: [4242] });
+  assert.deepEqual(r, { stopped: false, relaunched: false, relaunchDetected: false, remaining: [4242], quitNote: '' });
 });
 
 test('stop：attach 会话不碰 CDP（零侵入）；launch 会话的端口为空时也不去请退', async () => {
@@ -403,6 +423,7 @@ test('appleQuit：osascript 非 0（未授权自动化）→ ok: false 并带上
   assert.match(denied.reason, /-1743/);
   const hung = L.appleQuit('/Applications/X.app', { platform: 'darwin', run: idThen({ error: { code: 'ETIMEDOUT' } }), timeoutMs: 1500 });
   assert.equal(hung.ok, false);
+  assert.equal(hung.timeout, true, '调用方靠这个区分「卡授权弹窗」（重试无意义）和「被取消」（隔一拍重试）');
   assert.match(hung.reason, /自动化.*授权弹窗/);
   assert.match(L.appleQuit('/Applications/X.app', { platform: 'darwin', run: idThen({ status: null }) }).reason, /osascript 退出码 -/);
 });
@@ -416,15 +437,15 @@ test('launch：在跑的实例——确认之后先请它自己退出，退了�
   assert.equal(s.via, 'open');
 
   const stuck = harness({ platform: 'darwin', probe: async () => { if (!stuck.calls.log.includes('spawn')) throw new Error('端口不通'); return { Browser: 'Chrome/1' }; } });
-  await L.launch(makePattern(await freeRangePort()), { ...stuck.deps, gracefulQuit: () => { stuck.calls.log.push('quit'); return { tried: true, ok: true }; }, isAlive: () => true, quitWaitMs: 150 });
+  await L.launch(makePattern(await freeRangePort()), { ...stuck.deps, gracefulQuit: () => { stuck.calls.log.push('quit'); return { tried: true, ok: true }; }, isAlive: () => true, quitWaitMs: 150, quitGraceMs: 0 }); // graceMs=0 → 只试一轮
   assert.deepEqual(stuck.calls.log, ['confirm', 'quit', 'terminate', 'spawn']);
   assert.deepEqual(stuck.calls.terminate, [{ name: 'demo', pids: [111, 222] }]);
 });
 
-test('launch：请退被拒（没有「自动化」权限）→ 不等，直接 SIGTERM', async () => {
+test('launch：请退被拒（没有「自动化」权限）→ 不等满超时，发完信号直接走', async () => {
   const port = await freeRangePort();
   const denied = harness({ platform: 'darwin', probe: async () => { if (!denied.calls.log.includes('spawn')) throw new Error('端口不通'); return { Browser: 'Chrome/1' }; } });
-  await L.launch(makePattern(port), { ...denied.deps, gracefulQuit: () => { denied.calls.log.push('quit'); return { tried: true, ok: false, reason: 'Not authorized (-1743)' }; }, isAlive: () => { throw new Error('没请成就不该去轮询进程'); }, quitWaitMs: 5000 });
+  await L.launch(makePattern(port), { ...denied.deps, gracefulQuit: () => { denied.calls.log.push('quit'); return { tried: true, ok: false, reason: 'Not authorized (-1743)' }; }, isAlive: () => true, quitWaitMs: 5000, quitGraceMs: 0 });
   assert.deepEqual(denied.calls.log, ['confirm', 'quit', 'terminate', 'spawn']);
 });
 
@@ -434,7 +455,45 @@ test('stop：CDP 请不成（端口已断）→ Apple Event quit 退了 → 不�
   const r = await L.stop(L.readSession(), { ...deps, cdpClose: async () => false, gracefulQuit: () => { calls.log.push('quit'); return { tried: true, ok: true }; }, isAlive: () => false, closeWaitMs: 1000 });
   assert.deepEqual(calls.log, ['quit', 'spawn']);
   assert.deepEqual(calls.terminate, []);
-  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [] });
+  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [], quitNote: '' });
+});
+
+test('stop：正在退出的 app 会取消 Apple quit（-128）→ 隔一拍重试成功，进程退干净后 quitNote 也清掉（2026-12-25 实测 MiniMax Design 4.0.24：Browser.close 后进程还会再卡几十秒，期间的 quit 稳定 -128）', async () => {
+  const { deps, calls } = harness({});
+  let tries = 0;
+  let exited = false;
+  const instances = () => (exited ? (calls.log.includes('spawn') ? [777] : []) : [4242, 5000]);
+  const isAlive = () => !exited;
+  const gracefulQuit = () => {
+    tries++;
+    calls.log.push('quit');
+    if (tries === 1) return { tried: true, ok: false, reason: 'execution error: “MiniMax Design”遇到一个错误：用户已取消。 (-128)' };
+    exited = true; // 第二次 quit：app 退出流程走完了，接受
+    return { tried: true, ok: true };
+  };
+  L.writeSession({ mode: 'launch', port: 9334, app: 'demo', pid: 4242, binary: BIN });
+  const r = await L.stop(L.readSession(), { ...deps, cdpClose: async () => true, instances, isAlive, gracefulQuit, closeWaitMs: 150 });
+  assert.ok(tries >= 2, '一次 -128 不能就此放弃去发信号：隔一拍要再试');
+  assert.deepEqual(calls.terminate, [], '重试成功就不该发信号');
+  assert.deepEqual(r, { stopped: true, relaunched: true, relaunchDetected: true, remaining: [], quitNote: '' });
+});
+
+test('stop：quit 卡在授权弹窗（timeout）→ 不重试（重试只会再卡一个弹窗），原因带回给调用方', async () => {
+  const { deps } = harness({ instances: () => [4242], terminate: async () => [4242] });
+  L.writeSession({ mode: 'launch', port: 9334, app: 'demo', pid: 4242, binary: BIN });
+  let quits = 0;
+  const r = await L.stop(L.readSession(), { ...deps, cdpClose: async () => false, gracefulQuit: () => { quits++; return { tried: true, ok: false, timeout: true, reason: '8 秒内没有返回：可能卡在系统的「自动化」授权弹窗上' }; }, isAlive: () => true, closeWaitMs: 100 });
+  assert.equal(quits, 1, 'timeout 不重试');
+  assert.equal(r.stopped, false);
+  assert.match(r.quitNote, /授权弹窗/);
+});
+
+test('stop：Apple Event 没用成时把原因带回（quitNote）——CLI 要能把「为什么没退干净」说清', async () => {
+  const { deps } = harness({ instances: () => [4242], terminate: async () => [4242] });
+  L.writeSession({ mode: 'launch', port: 9334, app: 'demo', pid: 4242, binary: BIN });
+  const r = await L.stop(L.readSession(), { ...deps, cdpClose: async () => false, gracefulQuit: () => ({ tried: true, ok: false, reason: '8 秒内没有返回：可能卡在系统的「自动化」授权弹窗上' }), isAlive: () => true, closeWaitMs: 100 });
+  assert.equal(r.quitNote, '8 秒内没有返回：可能卡在系统的「自动化」授权弹窗上');
+  assert.equal(r.stopped, false);
 });
 
 test('readBundleVersion / installedVersion：读 .app 的 CFBundleShortVersionString；读不到或非 darwin → null', () => {

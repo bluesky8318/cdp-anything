@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 新增
+
+- MiniMax Design（`minimax-design`，4.0.24）：画布与聊天链路——targets / 画布节点清单（只读）/ 最新回复与生成状态（只读）/ 输入创作指令 / 发送并等生成完成 / 选中取消选中节点 / doctor 3/3。图片生成约 2 分钟且消耗配额；「整理」、删除节点、切换项目不收录。
+
+### 修复
+
+- `stop` / `launch` 请退实例时，一轮 Apple Event quit 不成功（app 正在退出流程里会取消 quit 事件，osascript 报「用户已取消」-128）不再立刻升级 SIGTERM：隔一拍重试一次，或等 app 自己退完。起因是 MiniMax Design 4.0.24：Browser.close 后调试口立刻关，进程却可能再拖几分钟才退。卡在系统「自动化」授权弹窗（超时）仍然不重试，原因原样带给调用方；重试仍不退出时照旧诚实报错并列出残留 pid。
+- `stop` 失败时把 Apple Event quit 的失败原因（quitNote）带进提示，便于区分「没授权」与「app 不认」。
+- `requestCdpClose` 成功发出 Browser.close 后也会关闭 WebSocket 连接：app 不认这条命令且不断开时，挂着的句柄曾让 CLI 打印完结果后停不住（实测挂约 3 分钟）。
+
 ## [0.4.0] - 2026-12-24
 
 ### 新增

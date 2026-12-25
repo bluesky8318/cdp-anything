@@ -25,6 +25,8 @@
 
 ## stop（还原）
 
+Apple Event quit 一轮没退掉不等于失败：正在退出的 app 会取消 quit（-128）。stop 会隔约 1.5 秒重试一轮；两轮后仍存活才报错并列出残留 pid，此时等 app 自己退完再重跑 stop。
+
 - 只对 launch 会话有意义，按「最温和 → 次温和 → 信号」三段请调试实例退出：① 经调试端口发 CDP `Browser.close`；② 没请成或没退干净 → Apple Event `quit`（macOS）；③ 仍没退 → SIGTERM（8s，不强杀）。全部退出后才恢复正常启动（darwin：`open -g -a <App>`；其他平台：不带参数重跑 binary），并等到进程真的出现（最多 10 秒）才算恢复——没等到会提示「请手动打开它」
 - stop 之后不要立刻 launch：刚恢复启动的实例可能还没被拉起来，紧接着的 launch 会再起一个带调试端口的实例，输掉单实例锁竞争后静默退出；先 `cdpa.mjs apps` 或 `targets` 确认它的状态
 - attach 会话执行 stop 只清会话记录，不碰目标进程

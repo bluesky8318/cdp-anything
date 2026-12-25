@@ -23,6 +23,7 @@
 | `use <app>` / `--app <app>` 报「不支持 CDP，本项目操作不了它」 | 这个软件已登记为打不开调试口（registry.json 的 `unsupported`） | 如实告诉用户；不换系统无障碍树等通道。厂商出了新版本、或发现有 `launch_env` / 管道这类条件时，重新核对后再接入 |
 | launch / stop 开头打印「⚠ 已安装版本 … pattern 验证过的是 …」 | app 自动升级了 | `cdpa.mjs doctor <app>` 看检查点与版本行；全绿也要把 pattern 里的语义操作挑关键的重验，再更新 `verified_app_version` |
 | 对 app 进程发 SIGTERM 后窗口关了、进程还在 | 这个 app 不响应 SIGTERM（实测 WorkBuddy） | cdpa 的 launch / stop 会先走 CDP `Browser.close` 与 Apple Event quit；手动处理用 `osascript -e 'tell application id "<bundle id>" to quit'`，不要 `kill -9` |
+| stop 报「✗ 调试实例没有完全退出（pid: …）（Apple Event 退出没有成功：…用户已取消。(-128)…）」 | `Browser.close` 之后有的 app 只关调试口、进程拖延几秒到几分钟才退（实测 MiniMax Design 4.0.24）；正在退出的 app 会取消新来的 Apple Event quit（-128），SIGTERM 也拦不住 | cdpa 已隔一拍自动重试 quit；仍失败就等它自己退完（几分钟内），期间别强杀（丢状态）。之后重跑 `cdpa.mjs stop <app>` 即可，无需手动清理 |
 | stop 之后立刻 launch，报「调试端口没有就绪」 | 恢复启动的实例还没起来，新实例输掉单实例锁竞争后退出 | 等 stop 报告恢复（或「没等到进程」）后再操作；先 `cdpa.mjs apps` 确认状态 |
 | launch 成功、端口在线，页面却一直停在「Loading」/ 骨架屏，`eval document.visibilityState` 是 hidden | 窗口被别的窗口完全挡住（macOS）：页面不渲染、rAF 不触发，只在可见时推进的加载卡住（实测 Figma 126.13.7 的文件编辑器与首页搜索） | 不抢焦点。对那个 target 跑 `cdpa.mjs wake --wait-until '<加载完成的条件>'`；首页类操作在后台挂 `cdpa.mjs wake --hold <ms>` 再做。会话断开后页面回到 hidden，已经加载完的不回退 |
 | `eval` / 自己写的勘察脚本对某个 target 永不返回 | 有的 target 不回应 Runtime.evaluate（实测 Figma 126.13.7 的无标题 page） | 不要对无标题的 target 求值；勘察脚本每一步都带超时。cdpa 选 target 时的探测（过滤器 / 量视口）已内置 1.5 秒上限，不会因此挂住 |
