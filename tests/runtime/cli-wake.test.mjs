@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 // cli-wake.test.mjs — CLI 动词 wake（真实子进程 + 假 CDP 服务端，不碰任何真实软件）：
 // 先发焦点模拟与 lifecycle active、再轮询 --wait-until；超时 exit 1 并报出最后一次取值；-o 在同一会话截图；
 // target 不回应时到上限就退出，不把进程挂死；命令结束进程立刻退出（不被没清的计时器拖住）
@@ -11,7 +12,7 @@ import { promisify } from 'node:util';
 import { fakeCdpServer, NO_REPLY } from './fixtures/fake-cdp-server.mjs';
 
 const execFileP = promisify(execFile);
-const CLI = new URL('../../scripts/cdpa.mjs', import.meta.url).pathname;
+const CLI = fileURLToPath(new URL('../../scripts/cdpa.mjs', import.meta.url));
 const PAGE = { id: 'A', type: 'page', title: 'Fake Page', url: 'http://fake.local/' };
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='; // 1×1 PNG
 

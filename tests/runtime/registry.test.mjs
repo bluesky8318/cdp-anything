@@ -75,8 +75,8 @@ test('appsWithStatus 三态：候选命中 → installed=true；候选全不存�
   const bin = path.join(HOME, 'Demo.app', 'Contents', 'MacOS', 'demo');
   fs.mkdirSync(path.dirname(bin), { recursive: true });
   fs.writeFileSync(bin, '#!/bin/sh\n'); // 可执行文件必须真实存在（resolveBinary 只认「存在且是文件」）
-  makePattern('zz-installed', `  darwin: [${bin}]`); // 内联数组、路径不带引号（JSON.parse 会炸的写法）
-  makePattern('zz-missing', '  darwin:\n    - /no/such/cdpa-demo\n  linux:\n    - /no/such/cdpa-demo'); // 列表项写法
+  makePattern('zz-installed', `  darwin: [${bin}]\n  linux: [${bin}]\n  win: [${bin}]`); // 内联数组、路径不带引号（JSON.parse 会炸的写法）；三平台都给，CI 矩阵每个 runner 都应命中
+  makePattern('zz-missing', '  darwin:\n    - /no/such/cdpa-demo\n  linux:\n    - /no/such/cdpa-demo\n  win:\n    - C:\\no\\such\\cdpa-demo'); // 列表项写法，三平台都无此文件
   writeUserReg({
     'zz-installed': { port: 9390, binary: 'zz-installed' }, // binary 存的是名称路由 slug，不是路径
     'zz-missing': { port: 9391, binary: 'zz-missing' },

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 // cli-target-filter.test.mjs — 回归：pattern 的 default_target_filter 决定省略 --target 时落在哪个 target（真实 CLI + 假 CDP 服务端）。
 // 形状照 Figma 126.13.7：弹出窗口与首页内容视图同域名、视口一样大也分不开，只有首页视图带 file-browser 头；显式 --target 是调用方的明确选择，不过滤
 import test from 'node:test';
@@ -10,7 +11,7 @@ import { promisify } from 'node:util';
 import { fakeCdpServer } from './fixtures/fake-cdp-server.mjs';
 
 const execFileP = promisify(execFile);
-const CLI = new URL('../../scripts/cdpa.mjs', import.meta.url).pathname;
+const CLI = fileURLToPath(new URL('../../scripts/cdpa.mjs', import.meta.url));
 const PATTERN = "---\napp: fakefig\nbinary:\n  darwin: [/usr/bin/true]\nport: 9391\ndefault_target: fake.local\ndefault_target_filter: |\n  !!document.querySelector('[data-testid=home]')\ntarget_tiebreak: viewport\nverified_app_version: 0.0.0-test\nupdated: 2026-12-24\ntargets_topology: |\n  测试用：两个 page 同域名，只有首页视图过过滤器\n---\n\n```check\neval: 1\nexpect: 1\n```\n";
 const POPUP = { id: 'F', type: 'page', title: 'Feed – Fake', url: 'https://fake.local/feed' };
 const HOME = { id: 'H', type: 'page', title: 'Recents – Fake', url: 'https://fake.local/recents' };
