@@ -262,7 +262,7 @@ async function main() {
         const src = a.source === 'user' ? 'user' : 'builtin';
         const verified = a.verified ? ` verified=${a.verified}` : '';
         if (a.backend === 'web-access') {
-          console.log(`${mark(a.status)} ${a.name.padEnd(16)} 后端 web-access [${src}]${verified}  ${a.detail ?? ''}${a.browser ? `（${a.browser}）` : ''}`);
+          console.log(`${mark(a)} ${a.name.padEnd(16)} 后端 web-access [${src}]${verified}  ${a.detail ?? ''}${a.browser ? `（${a.browser}）` : ''}`);
           if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}；操作时用 --target <id|url|title> 指定 tab`);
           else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖 web-access：先运行它的 scripts/check-deps.mjs' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
           continue;

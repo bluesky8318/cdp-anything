@@ -13,12 +13,12 @@ import { expandHome, platformKey } from './paths.mjs';
 export { expandHome, platformKey };
 
 // 数据目录 = 含 Local State 的那一层（浏览器身份）。不存在就明确说「未检测到」
-export function resolveDataDir(meta, { platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA, exists = fs.existsSync } = {}) {
+export function resolveDataDir(meta, { platform = process.platform, home = os.homedir(), env = process.env, localAppData = env.LOCALAPPDATA, exists = fs.existsSync } = {}) {
   const key = platformKey(platform);
   const raw = meta?.data_dir?.[key] ?? null;
   const app = meta?.app ?? '浏览器';
   if (!raw) throw new Error(`pattern「${app}」没有声明 ${key} 平台的 data_dir（用户数据目录，含 Local State 的那一层）。`);
-  const dir = path.resolve(expandHome(raw, { home, localAppData }));
+  const dir = path.resolve(expandHome(raw, { home, localAppData, env }));
   if (!exists(path.join(dir, 'Local State'))) {
     throw new Error(`未检测到 ${app}：数据目录不存在或不含 Local State（${dir}）。请确认已安装，或修正 pattern 的 data_dir.${key}。`);
   }

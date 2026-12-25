@@ -30,6 +30,7 @@ export function parseFrontmatter(text) {
   const meta = {};
   let currentKey = null;
   let blockBuf = null;
+  let listPlatform = null; // 子键值为空时的列表项平台（如 binary: → win: → - path）
   for (const line of m[1].split(/\r?\n/)) {
     if (blockBuf !== null) {
       if (/^\s+\S/.test(line)) { blockBuf.push(line.trim()); continue; }
@@ -37,15 +38,26 @@ export function parseFrontmatter(text) {
       blockBuf = null;
     }
     if (!line.trim() || line.trim().startsWith('#')) continue;
-    // 缩进子键（一层嵌套，如 binary: 下的 darwin:/linux:）
+    // 缩进子键（一层嵌套，如 binary: 下的 darwin:/linux:/win:）
     const child = line.match(/^\s+([A-Za-z_][\w-]*):\s*(.*)$/);
     if (child && currentKey && meta[currentKey] && typeof meta[currentKey] === 'object' && !Array.isArray(meta[currentKey])) {
       meta[currentKey][child[1]] = parseScalar(child[2]);
+      listPlatform = child[2].trim() === '' ? child[1] : null;
+      continue;
+    }
+    // 子键下的列表项（如 binary: → win: → "  - C:/.../chrome.exe"）
+    const item = line.match(/^\s+-\s*(.+)$/);
+    if (item && currentKey && listPlatform && meta[currentKey]?.[listPlatform] !== undefined) {
+      const cur = meta[currentKey][listPlatform];
+      const arr = Array.isArray(cur) ? cur : (cur === '' ? [] : [cur]);
+      arr.push(parseScalar(item[1]));
+      meta[currentKey][listPlatform] = arr;
       continue;
     }
     const km = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
     if (!km) continue;
     const [, key, rest] = km;
+    listPlatform = null;
     if (rest === '|') { currentKey = key; blockBuf = []; continue; }
     if (rest === '') { currentKey = key; meta[key] ??= {}; continue; }
     meta[key] = parseScalar(rest);
@@ -128,22 +140,24 @@ function candidatesOf(raw) {
 }
 
 // 解析 binary 平台候选数组 → 第一个「存在且是文件」的路径；没有命中返回 null（非抛出版，方案四信号链用）。
+// 候选里的 ~ / %LOCALAPPDATA% / %APPDATA% 等占位符先展开（与 data_dir 同一套 expandHome）。
 // 只有「存在且是文件」才算命中——目录（如 /）不算
-export function findBinary(meta, { platform = process.platform } = {}) {
+export function findBinary(meta, { platform = process.platform, home = os.homedir(), env = process.env } = {}) {
   const key = platformKey(platform);
-  for (const p of candidatesOf(meta?.binary?.[key])) {
+  for (const raw of candidatesOf(meta?.binary?.[key])) {
+    const p = expandHome(raw, { home, env });
     try { if (fs.statSync(p).isFile()) return p; } catch { /* 不存在或不可读：看下一个 */ }
   }
   return null;
 }
 
-// 解析 data_dir 平台候选 → 第一个存在的目录（展开 ~ 与 %LOCALAPPDATA% 后返回绝对路径）；没有命中返回 null。
+// 解析 data_dir 平台候选 → 第一个存在的目录（展开 ~ 与 %LOCALAPPDATA% / %APPDATA% 等占位符后返回绝对路径）；没有命中返回 null。
 // 通用「装过/用过」信号（方案四）：只判目录存在，不要求 Local State——那是浏览器身份层的判据，
 // 桌面 app 的数据目录没有它（2026-12-25 实测：Doubao/MiniMax 有，WorkBuddy/ZCode/Figma 没有）
-export function findDataDir(meta, { platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA } = {}) {
+export function findDataDir(meta, { platform = process.platform, home = os.homedir(), env = process.env } = {}) {
   const key = platformKey(platform);
   for (const p of candidatesOf(meta?.data_dir?.[key])) {
-    const dir = path.resolve(expandHome(p, { home, localAppData }));
+    const dir = path.resolve(expandHome(p, { home, env }));
     try { if (fs.statSync(dir).isDirectory()) return dir; } catch { /* 不存在：看下一个 */ }
   }
   return null;

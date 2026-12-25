@@ -4,6 +4,7 @@ binary:
   darwin: [/Applications/WorkBuddy.app/Contents/MacOS/Electron]
 data_dir:
   darwin: ~/Library/Application Support/WorkBuddy
+  win: %APPDATA%/WorkBuddy
 port: 9334
 default_target: WorkBuddy
 launch_env:
@@ -24,6 +25,7 @@ targets_topology: |
 - 它会自动升级：启动时自己拉起 BundleMigration 安装器换包并重启（2026-12-23 20:53 实测从 5.13.2 升到 5.14.0）。每次真机验证前先核对版本（launch 与 doctor 都会把已安装版本和本文件的 verified_app_version 比对并提示）。
 - 调试口：注册端口 9334；/json/version 的 Browser 为 Chrome/138.0.7204.251（Electron 37.10.3）；5.13.2 与 5.14.0 相同，5.14.0 的 User-Agent 里多一段 WorkBuddy/5.14.0。
 - 国内版（应用名 WorkBuddy，bundle id com.tencent.workbuddy.mac）；国际版见 app_workbuddy-ai.md。两个 app 的页面同源，但版本各自演进、选择器要各自核对。
+- **Windows：只验证到安装路径为止**（2026-12-25，Windows 11，WorkBuddy 5.14.1；来源：issue #10 的 Windows 真机报告）。数据目录 `%APPDATA%\WorkBuddy` 命中，`apps` 显示 ○（`[data: …]`）。可执行文件没写进 binary.win：安装目录根部的 `WorkBuddy.exe` 只是约 761KB 的启动器，主体在版本化目录 `versions\<版本>\WorkBuddy-app.exe`（约 204MB，升级即变）——哪一个是该启动的、启动器会不会透传调试参数都没验证，写死会误导。所以 Windows 上 `launch workbuddy` 会在动手前拒绝并指路 `cdpa.mjs register workbuddy --binary <可执行文件路径>`；`launch_env` 在 Windows 版上是否同样打开调试口也未验证。
 - 形态：单窗口 React 应用 + Slate 编辑器，没有 iframe / webview；左侧会话侧栏、主区是首页（`main.wb-home-route`）或会话页（`[data-testid="conversation-shell"]`）。URL 不随路由变（内存路由），页面状态只能靠 DOM 判。定位优先 data-testid / aria-label / data-track-id，其次 `cr-*` / `conversation-*` / `wb-*` 语义 class；`_xxx_<hash>_n` 是 CSS Modules 产物，每次构建都变，只能用 `[class*="_titleStatic_"]` 这种片段。
 - WorkBuddy 本身是 agent：发送就是派任务，消耗用户的额度，在用户的会话列表里留下记录。内置 agent 引擎是 CodeBuddy CLI（asar 里 cli/ 为 @genie/agent-cli）并带 ACP 端点——本 pattern 走 CDP 操作界面，不走 ACP。
 - 多行 JS 一律先写文件再 `eval "$(cat 文件)"`。

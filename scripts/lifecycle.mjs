@@ -102,18 +102,27 @@ export function findRunningInstances(binaryPath, { platform = process.platform, 
     if (!image) return [];
     let r;
     try {
-      r = run('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' });
+      r = run('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/FO', 'CSV', '/NH'], { encoding: 'buffer' });
     } catch {
       return [];
     }
-    const out = String(r?.stdout ?? '');
-    if (r?.error || r?.status !== 0 || out.includes('信息:') || out.toLowerCase().includes('info:')) return [];
-    const pids = [];
-    for (const line of out.split('\n')) {
-      const m = line.match(/^"([^"]*)","(\d+)"/);
-      if (m && m[1].toLowerCase() === image.toLowerCase()) pids.push(Number(m[2]));
+    if (r?.error || r?.status !== 0 || r?.stdout == null) return [];
+    const buf = Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.from(String(r.stdout), 'utf8');
+    const parse = (text) => {
+      const pids = [];
+      for (const line of text.split(/\r?\n/)) {
+        const m = line.match(/^"([^"]*)","(\d+)"/);
+        if (m && m[1].toLowerCase() === image.toLowerCase()) pids.push(Number(m[2]));
+      }
+      return [...new Set(pids)].sort((a, b) => a - b);
+    };
+    // 中文 Windows 的 tasklist 按控制台代码页（CP936/GBK）输出，按 UTF-8 解会得到乱码，中文映像名（如 小豆芽.exe）匹配不上——
+    // 先按 UTF-8 解，匹配不到再按 GBK 解一次（2026-12-25 Windows 11 实测）
+    let pids = parse(buf.toString('utf8'));
+    if (pids.length === 0) {
+      try { pids = parse(new TextDecoder('gbk').decode(buf)); } catch { /* 无 GBK 解码器：保持空 */ }
     }
-    return [...new Set(pids)].sort((a, b) => a - b);
+    return pids;
   }
   const comm = commPrefix(path.basename(binaryPath));
   if (!comm) return [];
@@ -193,7 +202,7 @@ export async function terminateInstances(name, pids, { timeoutMs = 8000, strict 
   }
   if (strict && rest.length > 0) {
     throw new Error(`「${name}」收到退出信号后 ${Math.round(timeoutMs / 1000)} 秒内没有完全退出（pid: ${rest.join(', ')}）。`
-      + '请手动完全退出它后重试：它可能只剩后台进程（窗口已被关掉）——从菜单栏 / 托盘图标退出，或在活动监视器里退出；cdpa 不做强杀。');
+      + '请手动完全退出它后重试：它可能只剩后台进程（窗口已被关掉）——从菜单栏 / 托盘图标退出，或在任务管理器（Windows）/ 活动监视器（macOS）里退出；cdpa 不做强杀。');
   }
   return rest;
 }
@@ -221,12 +230,27 @@ export function readBundleVersion(bundle, { run = spawnSync } = {}) {
   return v || null;
 }
 
-// pattern 对应 app 的已安装版本（目前只有 macOS：取 binary.darwin 的第一个候选所在的 .app）；读不到返回 null
+// pattern 对应 app 的已安装版本：macOS 取 binary.darwin 第一个候选所在的 .app（CFBundleShortVersionString）；
+// Windows 读实测可执行文件的 ProductVersion（经 PowerShell 读 PE 版本资源；路径走环境变量传，避开中文/空格引号问题）；读不到返回 null
 export function installedVersion(meta, { platform = process.platform, run = spawnSync } = {}) {
-  if (platform !== 'darwin') return null;
-  const first = meta?.binary?.darwin?.[0];
-  if (typeof first !== 'string') return null;
-  return readBundleVersion(bundleOf(first), { run });
+  if (platform === 'darwin') {
+    const first = meta?.binary?.darwin?.[0];
+    if (typeof first !== 'string') return null;
+    return readBundleVersion(bundleOf(first), { run });
+  }
+  if (platform === 'win32') {
+    const exe = findBinary(meta, { platform: 'win32' });
+    if (!exe) return null;
+    let r;
+    try {
+      r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Item -LiteralPath $env:CDPA_VERSION_TARGET).VersionInfo.ProductVersion'], {
+        encoding: 'utf8', timeout: 5000, env: { ...process.env, CDPA_VERSION_TARGET: exe },
+      });
+    } catch { return null; }
+    const v = r?.status === 0 ? String(r?.stdout ?? '').trim().split(/\r?\n/).pop()?.trim() ?? '' : '';
+    return v ? v.replace(/\.0$/, '') : null; // 5.14.1.0 → 5.14.1
+  }
+  return null;
 }
 
 // 已安装版本与 pattern 验证过的版本不一致时的提醒；一致或读不到返回 ''。
@@ -400,6 +424,10 @@ export async function launch(pattern, {
   const name = pattern.name;
   if (pattern.meta.attach_only === true) {
     throw new Error(`「${name}」是 attach-only（浏览器类，pattern 已标注）——cdpa 永不 launch。浏览器：cdpa.mjs register <app>（经 web-access 申请授权）后 cdpa.mjs use <app>；其他 attach_only 软件用 cdpa.mjs attach <端口> --app <app>。`);
+  }
+  // transport: pipe 只在 macOS / Linux 可用（Windows 的管道句柄继承方式不同）：动手前直接拒绝，别让桥接进程起来再报「端口没就绪」
+  if (pattern.meta.transport === 'pipe' && platform === 'win32') {
+    throw new Error(`「${name}」声明了 transport: pipe——Windows 上不支持管道桥接（Windows 的管道句柄继承方式与 POSIX 不同），目前只支持 macOS / Linux。`);
   }
   const preferred = Number(pattern.meta.port);
   const binary = launchBinary(pattern.meta, allEntries().find((e) => e.name === pattern.name));

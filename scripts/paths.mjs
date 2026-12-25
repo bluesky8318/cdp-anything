@@ -17,9 +17,18 @@ export function platformKey(platform = process.platform) {
   return platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win' : 'linux';
 }
 
-// 展开 ~ 与 %LOCALAPPDATA%（pattern 里不写个人路径，铁律：内置 pattern 脱敏）
-export function expandHome(p, { home = os.homedir(), localAppData = process.env.LOCALAPPDATA } = {}) {
-  const s = String(p ?? '');
-  const t = s.startsWith('~') ? home + s.slice(1) : s;
-  return /^%LOCALAPPDATA%[\\/]/i.test(t) && localAppData ? localAppData + path.sep + t.replace(/^%LOCALAPPDATA%[\\/]/i, '') : t;
+// 展开 ~ 与 %VAR% 占位（Windows 环境变量：%LOCALAPPDATA%、%APPDATA%、%PROGRAMFILES% 等；pattern 里不写个人路径，铁律：内置 pattern 脱敏）。
+// env 控制变量来源（默认 process.env）；localAppData 可显式覆盖（单测）；变量名大小写不敏感；未定义的变量保留原样（路径自然找不到）。
+// 占位符后的分隔符统一成宿主 path.sep（保持既有单测口径）
+export function expandHome(p, { home = os.homedir(), env = process.env, localAppData = env.LOCALAPPDATA } = {}) {
+  let t = String(p ?? '');
+  if (t.startsWith('~')) t = home + t.slice(1);
+  const vars = { ...env };
+  if (localAppData !== undefined) vars.LOCALAPPDATA = localAppData; // 显式参数优先（单测/调用方覆盖）
+  return t.replace(/%([A-Za-z_][A-Za-z0-9_]*)%([\\/])?/g, (m, name, sep) => {
+    const key = Object.keys(vars).find((k) => k.toLowerCase() === name.toLowerCase());
+    const v = key ? vars[key] : '';
+    if (typeof v !== 'string' || !v) return m;
+    return sep ? v + path.sep : v;
+  });
 }

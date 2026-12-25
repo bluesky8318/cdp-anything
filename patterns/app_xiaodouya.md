@@ -2,13 +2,15 @@
 app: xiaodouya
 binary:
   darwin: [/Applications/小豆芽.app/Contents/MacOS/小豆芽]
+  win: [%LOCALAPPDATA%/Programs/xiaodouya/小豆芽.exe]
 port: 9223
 attach_only: true
 default_target: 小豆芽
 data_dir:
   darwin: ~/Library/Application Support/小豆芽
+  win: %APPDATA%/小豆芽
 verified_app_version: 4.2.47
-updated: 2026-12-23
+updated: 2026-12-25
 targets_topology: |
   主窗口 = page，title「小豆芽」，url 路径以 /render/index.html 结尾（带 query，如 ?theme=light；default_target 指它，省略 --target 的命令都落在这里）
   粘贴板 = page，title「粘贴板」，url 路径以 /render/clipboard.html 结尾；实测 380×200 的小窗，target id 会变（两次 attach 看到的不一样），按 title 匹配；它何时出现没有验证
@@ -20,11 +22,13 @@ targets_topology: |
 - UI 技术形态：标准 DOM。组件库 antd（Tree / Popover / Spin）+ Tailwind 工具类。业务组件的类名是 CSS Modules 哈希（形如 `_accountItem_191gp_1`，随构建变）——只用 id、antd 类名和 `[class*="_名字_"]` 片段匹配，不写整串。
 - 调试口：app 主进程自己 `appendSwitch("remote-debugging-port", …)`，不依赖 cdpa 注入，所以只能 attach、永不 launch（`attach_only: true`；registry.json 里标 `external: true`）。实测监听 127.0.0.1:9223，userData 目录下有 DevToolsActivePort。
 - 内核：/json/version 的 Browser 为 Chrome/138.0.7204.251（Electron 37.10.3）。
-- userData 目录：`~/Library/Application Support/小豆芽`（darwin，实测；本机还有一个旧目录「新榜小豆芽」，推断是改名前的数据目录，未核实）。linux / windows 未验证。
+- userData 目录：darwin `~/Library/Application Support/小豆芽`（实测；本机还有一个旧目录「新榜小豆芽」，推断是改名前的数据目录，未核实）；windows `%APPDATA%\小豆芽`（2026-12-25 Windows 11 实测 @ 4.1.47，可执行文件在 `%LOCALAPPDATA%\Programs\xiaodouya\小豆芽.exe`）。linux 未验证。
 - 布局：左侧导航列 + 账号列 + 主区（Chrome 风格标签页，每个标签页内嵌一个 webview）。主窗口的 document 不滚动（window.scrollY 恒为 0），各内容区自己滚。
 - 敏感度：多账号运营工具，内嵌各平台的已登录后台。本 pattern 只收录只读与视图状态类操作；发布、登录、账号增删一律不写。
 
 真机验证记录：2026-12-23，macOS，小豆芽 4.2.47（Electron 37.10.3）—— 小豆芽正常运行中 attach 9223 → targets 4 个（2 个 webview + 2 个 page）→ doctor 3/3 passed。
+
+Windows 验证记录：2026-12-25，Windows 11，小豆芽 4.1.47（来源：issue #10 的 Windows 真机报告）—— 只验证到安装路径：`apps` 显示 ○（binary 惯例候选命中），`launch xiaodouya` 按 attach_only 拒绝（exit 1）。那台机器上小豆芽没开调试口，CDP 操作与 doctor 没有在 Windows 上验证过；用之前先 doctor。
 
 动词核对（同日同版本，主窗口上逐步用程序化断言核对）：eval / clickAt（CSS 与 text=）/ click text= / type / key（Backspace / Escape / Enter）/ clickXY / screenshot / frames / ax / targets --target；scroll 核对为对主窗口无效（见「没有对应动词的事」）。验证中动过的视图状态（账号列表折叠、搜索筛选、导航分组）都已还原。
 
