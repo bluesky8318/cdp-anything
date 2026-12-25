@@ -16,8 +16,8 @@
       "port": 9223,
       "attach_only": true,
       "external": true,
-      "verified_app_version": "4.2.47",
-      "updated": "2026-12-23"
+      "verified_app_version": "4.2.49",
+      "updated": "2026-12-25"
     },
     { "name": "doubao", "port": 9333, "verified_app_version": "2.40.20", "updated": "2026-12-23" },
     { "name": "workbuddy", "port": 9334, "verified_app_version": "5.14.0", "updated": "2026-12-24" },
