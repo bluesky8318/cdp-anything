@@ -80,7 +80,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 - **darwin（macOS）**：上表全部真机验证过（「验证版本」即真机版本）。
 - **linux**：CI（ubuntu runner）跑通全部单测；真实桌面环境未验。
-- **windows**：CI（windows runner）跑通全部单测；**真实桌面环境未验**——launch 请退、`tasklist` 实例检测、apps 三态、路径解析目前只有单测背书。且 8 个桌面 app 的 binary 候选只有 darwin（win/linux 路径没在真机验证过，按「pattern 只写验证过的事实」暂不写入），在 Windows 上 `apps` 会把它们显示为未安装。请在真实 Windows 环境按 [docs/windows-verification.md](docs/windows-verification.md) 验证，结果以 issue 反馈。
+- **windows**：**首轮真机验证已通过**（2026-12-25，Windows 11 专业版 x64 + Node 26.15.1；完整报告见 [issue #10](https://github.com/bluesky8318/cdp-anything/issues/10)，结论与复验口径见 [docs/windows-verification.md](docs/windows-verification.md)）：单测 fail = 0；Edge 隔离实例（`--user-data-dir` 指到临时目录）带 `--remote-debugging-port` 启动后 attach → targets → eval → screenshot → detach（纯解绑）全流程；`apps` 三态；launch 的确认 / 请退重启（`tasklist` 实例检测，含中文 exe 名）/ 冷启动 / 在线复用 / 端口顺延 / `launch_env` 注入——请退重启这一步是在假 CDP exe 上验证的（与真实 app 同一条代码路径），真实 Electron 应用的请退重启未验；`transport: pipe` 在 Windows 上直接拒绝（只支持 macOS / Linux）。内置 app 里只有 `doubao`（2.41.16）在 Windows 上跑过 CDP 操作（doctor 5/5）；`xiaodouya`（4.1.47）与 `workbuddy`（5.14.1）只验证到安装路径（win 候选已按真机实测写入 pattern）；其余 5 个桌面 app 在那台机器上没装，仍没有 win 候选。
 
 ## 目录
 

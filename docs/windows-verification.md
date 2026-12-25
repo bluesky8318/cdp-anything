@@ -4,7 +4,15 @@
 
 ## 背景
 
-本项目的单测已在 CI 的 Windows runner 上全部通过，但**从未在真实 Windows 桌面环境跑过**：launch 的请退流程、`tasklist` 实例检测、apps 三态、路径解析，目前都只有单测背书；全部真机验证（launch / attach / detach / doctor）都是在 macOS 上做的。本手册用来补上这块，验证结论将用于：修 bug、给 pattern 补 win 平台的 binary 候选、更新 README 的平台验证状态。
+**首轮真机验证已完成**（2026-12-25，Windows 11 专业版 x64 + Node 26.15.1，物理机；完整报告见 [issue #10](https://github.com/bluesky8318/cdp-anything/issues/10)）：第 1–4 层都跑过，结论见下面的「首轮结论」。在那之前，launch 的请退流程、`tasklist` 实例检测、apps 三态、路径解析都只有 CI 的 Windows runner 上的单测背书，全部真机验证（launch / attach / detach / doctor）都是在 macOS 上做的。
+
+本手册保留作**复验口径**：改到平台相关代码（`scripts/lifecycle.mjs` 的 win32 分支、路径展开 `scripts/paths.mjs` / `scripts/pattern.mjs`、`transport: pipe` 桥接）、给 pattern 补 win 候选、换新的 Windows 大版本或 Node 大版本时，按层重跑并以 issue 反馈。
+
+### 首轮结论（issue #10）
+
+- **通过**：单测 fail = 0（并在那台机器上补了 Windows 专属回归：`%VAR%` 路径展开、中文 Windows 的 `tasklist` GBK 输出、已安装版本读取、`transport: pipe` 拒绝）；第 3 层 Edge 隔离实例的 attach → targets → eval → screenshot → detach 全流程与 detach 纯解绑三点；apps 三态（● / ○ / ✗）；launch 的确认、请退重启、冷启动、在线复用、端口顺延、`launch_env` 注入（用 Node SEA 打包的假 CDP exe 验证，走的是与真实 app 相同的代码路径）。
+- **由此修复**（本仓库的上游 bug）：浏览器型条目在线时 `apps` 仍显示 ○；pattern 的列表项写法（`win:` + `  - 路径`）被解析成空；binary / data_dir 候选里的 `%LOCALAPPDATA%` / `%APPDATA%` 不展开；中文 exe 名在 `tasklist` 里匹配不上；已安装版本在 Windows 上恒为空；`transport: pipe` 先拉起桥接进程才报错；`check-deps` 把已解绑的会话当活动会话。
+- **仍未验证**：真实 Electron 应用的请退重启（只在假 CDP exe 上验过）；`workbuddy` 在 Windows 的可执行文件候选（版本化目录 `versions\<版本>\WorkBuddy-app.exe` + 根目录的启动器，尚未确认哪一个是该启动的）与 launch；除 `doubao`（2.41.16，doctor 5/5）外的内置 app 在 Windows 上的 CDP 操作（`xiaodouya` 4.1.47、`workbuddy` 5.14.1 只验证到安装路径）；其余 5 个桌面 app 在那台机器上没装。
 
 ## 环境要求
 
@@ -23,6 +31,8 @@ node --version
 ```
 
 记录：Node 版本、Windows 版本（`winver`）。
+
+验证**未发版**的修复时切到 `develop`（或对应的 PR 分支）：`git checkout develop`——`main` 上只有已发版的提交。
 
 ## 第 1 层 · 单测（不碰任何真 app）
 
@@ -143,6 +153,16 @@ node scripts/cdpa.mjs launch <app>
 
 重点记录：确认文案是否点名受影响的应用（与 launch_env，如有）；已运行的旧实例是否真的被请退；新实例是否带调试口起来；Windows 上的请退方式与输出（darwin 走 Apple Event，Windows 路径正是要验证的点）。
 
+### 3.6（可选）已装 app 的 doctor
+
+机器上装有内置 pattern 里登记的 app 时（`apps` 里它显示 ● 或 ○），各跑一次：
+
+```powershell
+node scripts/cdpa.mjs doctor <app>
+```
+
+在线则应输出 `n/n passed`；离线时按输出的「下一步」处理（`launch <app>` 会先确认）。已安装版本与 pattern 的 `verified_app_version` 不一致时会有 ⚠ 提醒——照实记录版本号与 doctor 结果，这是给 pattern 补 Windows 验证事实的依据；没在 Windows 上验证过的语义操作不要因为 doctor 通过就当作可用。
+
 ## 第 4 层（可选）· web-access 在 Windows 上
 
 ```powershell
@@ -156,7 +176,7 @@ web-access 未声明支持 Windows：装不上、装上但运行受阻，都**�
 ## 已知边界（遇到了不是 bug）
 
 - `transport: pipe`（Figma 用）在 Windows 上直接报错不支持——属预期，记录文案即可；
-- 仓库内置 8 个桌面 app pattern 的 binary 候选**只有 darwin**（win/linux 路径没在真机验证过，按「pattern 只写验证过的事实」暂不写入）——Windows 上 `apps` 把它们显示为未安装，不是 bug；
+- 内置 8 个桌面 app pattern 的 win 候选：`doubao`、`xiaodouya` 有 binary + data_dir（首轮验证机上实测的安装位置，用 `%LOCALAPPDATA%` / `%APPDATA%` 占位），`workbuddy` 只有 data_dir（可执行文件候选未定）；其余 5 个（`workbuddy-ai` / `zcode` / `minimax-design` / `micloud` / `figma`）没有 win 候选——装在非默认位置或没有候选时，`apps` 显示未安装不是 bug，可用 `cdpa.mjs register <app> --binary <可执行文件路径>` 录入实测路径；
 - detach 之后调试实例会一直常驻（这是设计语义）：验证完想收尾，就手动完全退出相应应用。
 
 ## 反馈方式
@@ -179,6 +199,7 @@ web-access 未声明支持 Windows：装不上、装上但运行受阻，都**�
 | 2 fail-loudly | 每条 exit 2 + 安装指引文案 |
 | 3 冒烟 | 3.2 四条命令正常；3.3 三点成立；3.4 三态齐全且 doctor 全绿 |
 | 3.5 launch | 无硬性标准，完整记录即可 |
+| 3.6 doctor | n/n passed；与 pattern 不一致的版本号照实记录 |
 | 4 web-access | 无硬性标准，记录即可 |
 
 受阻也算有效产出：做到哪一层、卡在什么输出，如实写进 issue 就是完整报告。

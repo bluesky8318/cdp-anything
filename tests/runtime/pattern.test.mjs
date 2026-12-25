@@ -114,3 +114,19 @@ test('findDataDir：存在的目录命中（不要求 Local State——桌面 ap
   assert.equal(findDataDir({}, { home }), null);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('findBinary / findDataDir：候选里的 %VAR% 占位符按平台展开（Windows 的 %LOCALAPPDATA% / %APPDATA%）；未定义变量保留原样 → 不命中', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-winpath-'));
+  const exe = path.join(dir, 'App.exe');
+  fs.writeFileSync(exe, 'MZ');
+  const dataDir = path.join(dir, 'User Data');
+  fs.mkdirSync(dataDir);
+  const env = { CDPA_TEST_DIR: dir };
+  // 用自定义变量名 + 宿主真实临时目录：在任意宿主上都能验证「展开后再 stat」这条链路
+  assert.equal(findBinary({ binary: { win: ['%CDPA_TEST_DIR%/App.exe'] } }, { platform: 'win32', env }), dir + path.sep + 'App.exe');
+  assert.equal(findBinary({ binary: { win: ['%CDPA_TEST_DIR%/missing.exe'] } }, { platform: 'win32', env }), null);
+  assert.equal(findBinary({ binary: { win: ['%CDPA_UNDEFINED_VAR%/App.exe'] } }, { platform: 'win32', env }), null);
+  assert.equal(findDataDir({ data_dir: { win: '%CDPA_TEST_DIR%/User Data' } }, { platform: 'win32', env }), path.resolve(dataDir));
+  assert.equal(findDataDir({ data_dir: { win: '%CDPA_TEST_DIR%/Missing Dir' } }, { platform: 'win32', env }), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

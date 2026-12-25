@@ -10,9 +10,12 @@ test('platformKey：win32 → win，其余原样', () => {
   assert.equal(platformKey('linux'), 'linux');
 });
 
-test('expandHome：展开 ~ 与 %LOCALAPPDATA%', () => {
+test('expandHome：展开 ~ 与 %LOCALAPPDATA% / %APPDATA% 等 %VAR%（大小写不敏感；未定义保留原样）', () => {
   assert.equal(expandHome('~/Library/X', { home: '/Users/t' }), '/Users/t/Library/X');
   assert.equal(expandHome('%LOCALAPPDATA%\\Google', { localAppData: 'C:\\u\\AppData\\Local' }), ['C:\\u\\AppData\\Local', 'Google'].join(path.sep));
+  assert.equal(expandHome('%APPDATA%/小豆芽', { env: { APPDATA: 'D:\\Roaming' } }), ['D:\\Roaming', '小豆芽'].join(path.sep));
+  assert.equal(expandHome('%appdata%/X', { env: { APPDATA: 'D:\\Roaming' } }), ['D:\\Roaming', 'X'].join(path.sep));
+  assert.equal(expandHome('%CDPA_NOPE%/X', { env: {} }), '%CDPA_NOPE%/X'); // 未定义：原样保留 → 路径自然找不到
   assert.equal(expandHome('/abs/p', {}), '/abs/p');
 });
 

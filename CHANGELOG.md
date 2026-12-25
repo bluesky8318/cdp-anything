@@ -23,7 +23,18 @@
 - **`cdpa.mjs apps` 三态**：● 可连接 / ○ 已安装未运行 / ✗ 未安装（按 pattern 里 binary 候选路径的存在性检查，一套逻辑三平台通用；注册表旧路径失效时以当下为准）。`resolve` 报错同步区分「未安装」（没有候选可执行文件）与「离线」（装了但调试口无响应）。
 - **Windows 实例检测**：`findRunningInstances` 在 win32 用 `tasklist` 按映像名找——「已运行但没开调试口 → 先确认再退再开」的流程此前在 Windows 上失效（检测恒返回空）。
 - **CI 三平台 matrix**：ubuntu / macos / windows 都跑单测（测试里的临时目录改用 `os.tmpdir()`，不再写死 `/tmp`）。
-- **Windows 真机验证手册与平台验证状态标注**：`docs/windows-verification.md`（供在真实 Windows 环境逐层执行、按 issue 反馈结果）；README 新增「平台验证状态」——真机验证仅 darwin，linux / windows 目前只有 CI 单测背书；桌面 app pattern 的 binary 候选暂只有 darwin。
+- **Windows 真机验证手册与平台验证状态标注**：`docs/windows-verification.md`（供在真实 Windows 环境逐层执行、按 issue 反馈结果）；README 新增「平台验证状态」（darwin 全量真机验证；linux 只有 CI 单测背书；Windows 的首轮真机验证见下方「修复」）。
+
+### 修复（Windows 首轮真机验证发现，[#10](https://github.com/bluesky8318/cdp-anything/issues/10)）
+
+- **Windows 路径**：pattern 的 binary / data_dir 候选支持 `%LOCALAPPDATA%` / `%APPDATA%` / `%PROGRAMFILES%` 等 `%VAR%` 占位（大小写不敏感；未定义的变量原样保留 → 不命中）。此前 binary 候选不做任何展开，内置 pattern 在 Windows 上全部显示 ✗。
+- **pattern 的列表项写法**：`win:` 换行后 `  - 路径` 的写法此前被解析成空；现在与内联数组等价。
+- **中文 Windows 的实例检测**：`tasklist` 的输出是 GBK，中文 exe 名（如 小豆芽.exe）匹配不上 → 按 UTF-8 解不出结果时再按 GBK 解一次。
+- **Windows 上的版本提醒**：已安装版本改读 exe 的 ProductVersion（PowerShell）。此前恒为空，launch / doctor 的「版本不一致」提醒在 Windows 上从不出现。
+- **`transport: pipe` 在 Windows 上动手前拒绝**：此前先拉起桥接进程、等 20 秒才报端口没就绪。管道桥接只支持 macOS / Linux。
+- **`apps` 的浏览器型条目在线时显示 ○**：标记取错了字段，现按安装状态显示 ●。
+- **`check-deps` 把已解绑的会话当活动会话**：detach 后的留档（带 `endedAt`）不再显示成「活动会话 … 后端 undefined」。
+- **按 Windows 真机实测补 win 候选**：`doubao`（binary + data_dir，2.41.16，doctor 5/5）、`xiaodouya`（binary + data_dir，4.1.47，只验证到安装路径）、`workbuddy`（仅 data_dir，5.14.1；可执行文件候选未定）。其余 5 个桌面 app 在验证机上没装，仍无 win 候选。`docs/windows-verification.md` 更新为首轮结论 + 复验口径；README 的平台验证状态同步。
 
 ## [0.5.0] - 2026-12-25
 

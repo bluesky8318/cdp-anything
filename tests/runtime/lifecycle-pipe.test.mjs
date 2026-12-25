@@ -33,6 +33,7 @@ const pattern = (extra = {}) => ({ name: 'demo', source: 'test', meta: { app: 'd
 const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, unref() {} });
 const baseDeps = (spawnFn) => ({
   yes: true,
+  platform: 'darwin', // pipe 只在 macOS / Linux 可用；win32 由下面的专门用例覆盖
   spawnFn,
   instances: () => [],
   terminate: async () => [],
@@ -79,6 +80,17 @@ test('launch（pipe）：桥接进程先退出 → waitReady 立即失败，错�
   daemon.emit('exit', 1, null);
   await assert.rejects(p, (e) => /没有就绪/.test(e.message) && /退出码 1/.test(e.message) && /pipedaemon\.mjs/.test(e.message) && /⑤/.test(e.message) && /⑥/.test(e.message) && /不要手杀桥接进程/.test(e.message));
   assert.equal(fs.existsSync(L.SESSION_FILE), false, '失败不写会话');
+});
+
+test('launch（pipe）：Windows 上动手前直接拒绝（不拉起桥接进程、不写会话）', async () => {
+  const calls = [];
+  fs.rmSync(L.SESSION_FILE, { force: true });
+  await assert.rejects(
+    () => L.launch(pattern(), { ...baseDeps((...a) => { calls.push(a); return fakeChild(1); }), platform: 'win32' }),
+    /Windows 上不支持管道桥接[\s\S]*目前只支持 macOS \/ Linux/,
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(fs.existsSync(L.SESSION_FILE), false);
 });
 
 test('launch：pattern 没声明 transport 时照旧走 --remote-debugging-port（spawn 路径），会话没有 transport 字段', async () => {

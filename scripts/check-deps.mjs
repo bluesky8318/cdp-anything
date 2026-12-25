@@ -25,9 +25,13 @@ if (!waDir) {
 console.log(`web-access：${waDir}（强依赖。浏览器后端经它的 proxy 操作；桌面 app 由本 skill 直连 CDP）`);
 
 const session = (() => { try { return JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8')); } catch { return null; } })();
-if (session) {
+// detach 后 session.json 不清、只补 endedAt（留档可回溯）——这种记录不是活动会话
+if (session && !session.endedAt) {
   const where = session.port ? ` @ 端口 ${session.port}` : session.proxy ? ` @ ${session.proxy}` : '';
-  console.log(`活动会话：${session.mode}${where}${session.app ? `（app: ${session.app}，后端 ${session.backend}）` : ''}`);
+  const backend = session.backend ?? (session.port ? 'direct' : null); // 旧记录没有 backend 字段：按端口推断
+  console.log(`活动会话：${session.mode}${where}${session.app ? `（app: ${session.app}${backend ? `，后端 ${backend}` : ''}）` : ''}`);
+} else if (session?.endedAt) {
+  console.log(`当前无活动会话（上一轮「${session.app ?? '未命名'}」已于 ${session.endedAt} 解绑，实例保持运行、session.json 仅留档）——需要时先 cdpa.mjs use <app>，或 attach <端口> / launch <app>。`);
 } else {
   console.log('当前无活动会话——需要时先 cdpa.mjs use <app>，或 attach <端口> / launch <app>。');
 }
