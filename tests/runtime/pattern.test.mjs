@@ -108,8 +108,8 @@ test('findDataDir：存在的目录命中（不要求 Local State——桌面 ap
   const dd = home + '/Application Support/DemoApp';
   fs.mkdirSync(dd, { recursive: true }); // 空目录也算（卸载残留也是「装过」的证据）
   const KEY = process.platform === 'win32' ? 'win' : process.platform; // platformKey 映射（win32→win）
-  assert.equal(findDataDir({ data_dir: { [KEY]: [dd] } }, { home }), dd);
-  assert.equal(findDataDir({ data_dir: { [KEY]: '~/Application Support/DemoApp' } }, { home }), dd); // ~ 展开
+  assert.equal(findDataDir({ data_dir: { [KEY]: [dd] } }, { home }), path.resolve(dd)); // 实现返回 path.resolve 后的规范路径（win 上混斜杠会被归一化）
+  assert.equal(findDataDir({ data_dir: { [KEY]: '~/Application Support/DemoApp' } }, { home }), path.resolve(dd)); // ~ 展开
   assert.equal(findDataDir({ data_dir: { [KEY]: ['/no/such/dir'] } }, { home }), null);
   assert.equal(findDataDir({}, { home }), null);
   fs.rmSync(home, { recursive: true, force: true });
