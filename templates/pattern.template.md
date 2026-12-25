@@ -10,7 +10,7 @@ default_target: <title>  # 可选：多窗口 app 写明省略 --target 时默�
 # default_target_filter: !!document.querySelector('<默认视图独有的元素>')  # 可选：同一 url / title 下有多种视图时，只有表达式为 true 的 target 才是默认 target
 # target_tiebreak: viewport  # 可选：匹配到多个时取视口面积最大的可见 page
 # transport: pipe            # 可选：app 只认 --remote-debugging-pipe 时写（launch 走管道桥接，不能 attach_only）
-# launch_env:                 # 可选：app 只在特定环境变量下才保留调试开关时写。值必须是带引号的字符串；launch 时注入（确认文案会点名），stop 的恢复启动不带。例：
+# launch_env:                 # 可选：app 只在特定环境变量下才保留调试开关时写。值必须是带引号的字符串；launch 时注入（确认文案会点名），随实例常驻：detach 不还原环境（要回平时环境，手动完全退出 app 后自己正常打开）。例：
 #   NODE_ENV: development     #   2026-12-24 实测 WorkBuddy 国内版 5.14.0：打包版只在 NODE_ENV=development 下不剥离调试开关（代价：开发态是另一套登录态）
 verified_app_version: <doctor 全绿时的 app 版本>
 updated: <YYYY-MM-DD>

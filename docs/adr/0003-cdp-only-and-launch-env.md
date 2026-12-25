@@ -32,7 +32,7 @@
 ## `launch_env` 的约束
 
 - 值必须是「环境变量名: 非空字符串」的映射；`ELECTRON_RUN_AS_NODE` 与 `NODE_OPTIONS` 不许设（cdpa 启动 app 时一律去掉它们），`NODE_ENV` 也从继承的环境里去掉、只由 pattern 显式加回。
-- 只在 `launch` 时注入，只对这一次调试实例生效；确认文案里点名每个变量，`stop` 之后的正常启动不带。
+- 只在 `launch` 时注入，只对这一次调试实例生效；确认文案里点名每个变量；随实例常驻，`detach` 不还原环境（2026-12-25 起，见 CHANGELOG）。
 - 副作用必须真机验证并写进 pattern（如 WorkBuddy 国内版：开发态换了一套登录态、多一块性能浮层）。没验证过副作用的变量不写。
 - `attach_only` / 浏览器型的 pattern 永不 launch，不能声明 `launch_env`（校验会报错）。
 

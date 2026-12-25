@@ -49,7 +49,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} �
 - **版本变了要重验**：launch 与 doctor 会把已安装版本和 pattern 的 `verified_app_version` 比对并提示——不一致时先 doctor、再按 pattern 里的语义操作重验，别直接信任旧经验
 - **只走 CDP，不支持就是不支持**：打不开调试口的软件本项目操作不了——`cdpa.mjs use <app>` 遇到已登记为不支持的软件会直接报「不支持 CDP」并给出原因（`cdpa.mjs apps` 末尾也列着）。如实告诉用户，不要改走系统无障碍树、UI 脚本或别的通道去凑
 - **给 agent 派任务先报备**：豆包 / ZCode / WorkBuddy 这类 app 本身就是 agent——发送就是派任务，会消耗用户的额度并在用户的账号里留下记录；每次把要发的任务文本告诉用户后再发，用户正在运行的任务不要打断
-- **stop 必收尾**：launch 起的会话结束前 `cdpa.mjs stop <app>` 还原正常启动；attach 的只需断开
+- **用完解绑，实例常驻**：任务结束 `cdpa.mjs detach <app>`——只解绑会话，进程与调试口保持运行（下次直接复用，不用再 launch）；事件留痕 sessions.jsonl。调试口开着=本机任意进程可控制该 app，敏感 app 用完建议请用户手动完全退出
 - **窗口被挡住时页面不推进**：app 的窗口被别的窗口完全挡住时，页面是 hidden、只在可见时推进的加载会卡住（实测 Figma 的文件编辑器、首页搜索）。不要 activate、不要抢焦点——对那个 target 跑 `cdpa.mjs wake`（`--wait-until '<条件>'` 等加载完成，或后台 `--hold <ms>` 保持）
 
 ## 工作流
@@ -66,7 +66,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/check-deps.mjs"   # 把 ${CLAUDE_SKILL_DIR} �
 | 文件 | 何时加载 |
 |---|---|
 | `references/cdp-ops.md` | 需要命令详细用法、web-access 语义对照时 |
-| `references/lifecycle.md` | launch/attach/stop 的行为细节与确认口径时 |
+| `references/lifecycle.md` | launch/attach/detach 的行为细节与确认口径时 |
 | `references/pattern-discipline.md` | 读取/更新 pattern、处理经验漂移时 |
 | `references/discover-checklist.md` | 为新软件产出 pattern（跑 DISCOVER 流程）时 |
 | `references/troubleshooting.md` | 连接失败、targets 空、端口占用、依赖缺失等故障时 |
@@ -84,14 +84,14 @@ node "$CDPA" eval --app chrome --target https://example.com 'document.title'
 
 # 有调试端口但没注册的实例
 node "$CDPA" attach 9223 --app myapp && node "$CDPA" eval --target <id> 'document.title'
-# 没开调试口的桌面 app：launch 会先向用户确认，再带参数冷启动；用完 stop 还原
+# 没开调试口的桌面 app：launch 会先向用户确认，再带参数冷启动；实例常驻，用完 detach 解绑
 node "$CDPA" launch doubao && node "$CDPA" doctor doubao
-node "$CDPA" stop doubao
+node "$CDPA" detach doubao
 
 # 只认调试管道的 app（Figma）：launch 走管道桥接；窗口被挡住时页面不渲染，先 wake（后台保持）再截图
 node "$CDPA" launch figma && node "$CDPA" doctor figma
 node "$CDPA" wake --hold 5000 & node "$CDPA" screenshot -o /tmp/figma.png
-node "$CDPA" stop figma
+node "$CDPA" detach figma
 
 node "$CDPA" screenshot -o /tmp/verify.png   # 用截图/eval 断言验证结果，不是「没报错就算成」
 ```

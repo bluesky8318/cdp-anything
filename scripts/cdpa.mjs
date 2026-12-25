@@ -3,7 +3,7 @@
 // 零依赖：手写参数解析。所有命令 fail loudly（错误带原因与下一步指引）。只面向 agent
 // 名称路由：命令用 --app <名字> 或当前会话（cdpa.mjs use <app>）定位目标，agent 与 skill 不碰端口（docs/adr/0001）
 import { listTargets, pickTargetRanked, withTarget, evalJs, screenshotToFile } from './cdp.mjs';
-import { attach, launch, stop, readSession, writeSession } from './lifecycle.mjs';
+import { attach, launch, detach, appendJournal, readJournal, readSession, writeSession } from './lifecycle.mjs';
 import { loadPattern, listPatterns } from './pattern.mjs';
 import { allEntries, appsWithStatus, registerApp, unregisterApp, unsupportedApps } from './registry.mjs';
 import { resolveApp } from './resolve.mjs';
@@ -27,7 +27,8 @@ const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（
   cdpa.mjs attach <端口> [--app <名称>]      连接已开调试端口的实例（浏览器/已注入的 app）
   cdpa.mjs launch <app> [--yes]              智能启动：端口在线转 attach；未运行则代为启动；
                                           在跑无端口则退出重启注入（attach_only 拒绝；从严确认）
-  cdpa.mjs stop [<app>]                      结束 launch 实例并恢复正常启动
+  cdpa.mjs detach [<app>]                    结束本轮使用：纯解绑——实例与调试口保持运行（常驻），下次直接复用；
+                                          会话留痕到 sessions.jsonl（不退出 app、不还原环境）
   cdpa.mjs targets [--json] [--target <ref>] 列 targets（★ = 省略 --target 时的默认：pattern 的 default_target，
                                           没写则第一个 page；浏览器后端的操作都要 --target 指定 tab）
   cdpa.mjs eval <js> [--target <ref>]        执行 JS（returnByValue）
@@ -46,7 +47,7 @@ const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（
   cdpa.mjs pattern list|show <app>           列出/查看 pattern
   cdpa.mjs doctor <app> [--json]             跑 pattern 检查点（按名字解析；未注册的用当前会话）
   cdpa.mjs discover <app>                    采集 pattern 草稿（拓扑/截图/DOM 概要）
-  cdpa.mjs session                           查看当前会话
+  cdpa.mjs session [--history]               查看当前会话；--history 看最近 20 条会话留痕
 
 两种后端（docs/adr/0001-routing-proxy-vs-direct.md）：
   direct      桌面 app（Electron）：本脚本自己连 CDP 端口，逐命令建连、用完即断
@@ -72,7 +73,8 @@ function parseArgs(argv) {
     else if (a === '--modifiers') flags.modifiers = argv[++i];
     else if (a === '--wait-until') flags['wait-until'] = argv[++i];
     else if (a === '--timeout') flags.timeout = Number(argv[++i]);
-    else if (a === '--hold') flags.hold = Number(argv[++i]);
+   else if (a === '--hold') flags.hold = Number(argv[++i]);
+    else if (a === '--history') flags.history = true;
     else positional.push(a);
   }
   return { positional, flags };
@@ -84,6 +86,7 @@ async function requireConn(flags) {
   if (flags.port) return { backend: 'direct', port: Number(flags.port), app: flags.app ?? null };
   if (flags.app) return resolveApp(flags.app);
   const s = readSession();
+  if (s?.endedAt) throw new Error(`上一轮会话（${s.app ?? '未命名'}）已于 ${s.endedAt} 解绑——实例保持运行，可直接复用。先 cdpa.mjs use <app> / attach <端口> / launch <app> 重新连上。`);
   if (s?.backend === 'web-access' && s.app) return resolveApp(s.app);
   const port = s?.port;
   if (!port) throw new Error('没有活动会话——先 cdpa.mjs use <app>（按名字）或 cdpa.mjs attach <端口> / cdpa.mjs launch <app>；也可用 --app <app> / --port <端口> 临时指定。');
@@ -252,8 +255,8 @@ async function main() {
         printUnsupported();
         return;
       }
-      const mark = (s) => (s === 'online' ? '●' : '○');
-      console.log(`已注册软件（${apps.length}）：● 可连接 / ○ 未运行`);
+      const mark = (a) => (a.status === 'online' ? '●' : a.installed === false ? '✗' : '○');
+      console.log(`已注册软件（${apps.length}）：● 可连接 / ○ 已安装未运行 / ✗ 未安装`);
       for (const a of apps) {
         const src = a.source === 'user' ? 'user' : 'builtin';
         const verified = a.verified ? ` verified=${a.verified}` : '';
@@ -263,8 +266,9 @@ async function main() {
           else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖 web-access：先运行它的 scripts/check-deps.mjs' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
           continue;
         }
-        console.log(`${mark(a.status)} ${a.name.padEnd(16)} 端口 ${String(a.port).padEnd(5)} [${src}]${verified}${a.status === 'online' && a.browser ? `  ${a.browser}` : ''}`);
-        if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}（按名字）或 cdpa.mjs attach ${a.port}`);
+        console.log(`${mark(a)} ${a.name.padEnd(16)} 端口 ${String(a.port).padEnd(5)} [${src}]${verified}${a.status === 'online' && a.browser ? `  ${a.browser}` : ''}`);
+       if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}（按名字）或 cdpa.mjs attach ${a.port}`);
+        else if (a.installed === false) console.log(`    → 未安装：本机没有 pattern 的 binary 候选路径里的可执行文件。装好后 cdpa.mjs launch ${a.name}`);
         else {
           // 离线：attach_only 的只能用户自己启动；其余给出 launch 提示
           const meta = a.hasPattern ? loadPattern(a.name)?.meta : null;
@@ -306,7 +310,8 @@ async function main() {
       if (!name) throw new Error('用法：cdpa.mjs use <app>');
       const conn = await resolveApp(name);
       const session = { mode: 'attach', app: name, backend: conn.backend, port: conn.port ?? null, proxy: conn.proxy ?? null, pid: null, startedAt: new Date().toISOString(), browser: conn.browser ?? '' };
-      writeSession(session);
+     writeSession(session);
+      appendJournal({ event: 'use', app: name, backend: conn.backend, port: conn.port ?? null });
       console.log(conn.backend === 'web-access'
         ? `✓ 已切到浏览器「${name}」（后端 web-access：${conn.proxy}，${conn.browser || '浏览器'} 已连接）。后续命令默认作用于它；操作时用 --target 指定 tab。`
         : `✓ 已切到「${name}」（端口 ${conn.port}${conn.drifted ? '，非注册端口' : ''}${conn.browser ? `，${conn.browser}` : ''}）。后续命令默认作用于它。`);
@@ -330,39 +335,31 @@ async function main() {
         console.log(`✓ 「${s.app}」已在运行（端口 ${s.port}），已直接连接——无需重启。`);
         return;
       }
-      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}${s.transport === 'pipe' ? '，经管道桥接进程' : ''}${s.launch_env ? `，已注入 ${Object.keys(s.launch_env).join('、')}（pattern 的 launch_env）` : ''}）。用完 cdpa.mjs stop ${s.app} 还原。`);
+      console.log(`✓ 已启动「${s.app}」（pid=${s.pid ?? '?'}，端口 ${s.port}${s.drifted ? '，注册端口被占已顺延' : ''}${s.transport === 'pipe' ? '，经管道桥接进程' : ''}${s.launch_env ? `，已注入 ${Object.keys(s.launch_env).join('、')}（pattern 的 launch_env）` : ''}）。实例保持运行：用完 cdpa.mjs detach ${s.app} 解绑（不要退出它，下次 launch / use 直接复用）。`);
       if (s.targetReady === false) console.error('⚠ 调试端口已就绪，但 10 秒内没看到 pattern 的 default_target——页面可能还在加载，或这个窗口没开。用 cdpa.mjs targets 查看。');
       return;
     }
 
-    case 'stop': {
+    case 'detach': {
       const s = readSession();
       if (!s) { console.log('没有活动会话。'); return; }
       if (positional[0] && s.app && positional[0] !== s.app) throw new Error(`当前会话是「${s.app}」，不是「${positional[0]}」。`);
-      const r = await stop(s);
-      if (r.stopped) {
-        // 发出了正常启动请求但没等到进程出现：调试口确实关了，但 app 可能没起来——要说出来，不能报成功
-        if (r.relaunched && r.relaunchDetected === false) {
-          console.log(`⚠ 已结束调试实例并发出正常启动请求，但没等到「${s.app ?? 'app'}」的进程出现——请手动打开它。会话已清。`);
-          return;
-        }
-        console.log(`✓ 已结束调试实例${r.relaunched ? '并恢复正常启动' : ''}，会话已清。`);
-        return;
-      }
-      if (r.note) { console.log(`✓ ${r.note}`); return; }
-      // launch 实例没退干净：调试口还开着，不能只说「会话已清」
-      console.error(`✗ 调试实例没有完全退出（pid: ${(r.remaining ?? []).join(', ')}）——端口 ${s.port ?? '?'} 上的调试口还开着，本机任意进程都能控制它。`
-        + (r.quitNote ? `（Apple Event 退出没有成功：${r.quitNote}）` : '')
-        + '请手动完全退出这个 app（⌘Q，或菜单栏 / 托盘里的退出）。会话记录已清。');
-      process.exitCode = 1;
+      const r = await detach(s);
+      console.log(`✓ 已解绑「${r.app ?? '未命名'}」——实例保持运行（pid ${r.pid ?? '-'}，调试口 ${r.port ?? '-'} 不变），下次 cdpa.mjs launch / use 直接复用。已留痕（~/.cdp-anything/sessions.jsonl）。`);
       return;
     }
 
-    case 'session': {
-      const s = readSession();
-      console.log(s ? JSON.stringify(s, null, 2) : '没有活动会话。');
-      return;
-    }
+   case 'session': {
+      if (flags.history) {
+        const rows = readJournal({ last: 20 });
+        if (rows.length === 0) { console.log('还没有留痕——launch / attach / use / detach 会追加到 ~/.cdp-anything/sessions.jsonl。'); return; }
+        for (const r of rows) console.log(`${r.at ?? '?'}  ${String(r.event ?? '?').padEnd(7)}${String(r.app ?? '-').padEnd(17)}端口 ${r.port ?? '-'}${r.pid != null ? `  pid ${r.pid}` : ''}`);
+        return;
+      }
+     const s = readSession();
+     console.log(s ? JSON.stringify(s, null, 2) : '没有活动会话。');
+     return;
+   }
 
     case 'targets': {
       const conn = await requireConn(flags);

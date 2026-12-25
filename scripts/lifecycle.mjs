@@ -1,5 +1,5 @@
-// lifecycle.mjs — 会话生命周期：attach（连接既有实例）/ launch（冷启动注入）/ stop（还原）
-// 会话状态存 ~/.cdp-anything/session.json，单会话模型（M0）；浏览器类 pattern（attach_only）永不 launch
+// lifecycle.mjs — 会话生命周期：attach（连接既有实例）/ launch（冷启动注入）/ detach（纯解绑，实例常驻）
+// 当前会话存 ~/.cdp-anything/session.json（单会话模型），历史留痕追加 ~/.cdp-anything/sessions.jsonl；浏览器类 pattern（attach_only）永不 launch
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { listTargets, pickTarget, pickTargetRanked, probeVersion } from './cdp.m
 import { resolveBinary } from './pattern.mjs';
 import { launchExtraEnv } from './validate.mjs';
 import { isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
-import { CONFIG_DIR, SESSION_FILE } from './paths.mjs';
+import { CONFIG_DIR, JOURNAL_FILE, SESSION_FILE } from './paths.mjs';
 
 export { SESSION_FILE };
 
@@ -28,11 +28,26 @@ export function clearSession() {
   try { fs.unlinkSync(SESSION_FILE); } catch { /* 无会话则忽略 */ }
 }
 
+// 留痕：会话大事记（launch / attach / use / detach）追加一行 JSON 到 sessions.jsonl。只追加不覆盖；
+// detach 也不清 session.json（只补 endedAt）——单会话记录同样可回溯，这里留的是跨会话的历史
+export function appendJournal(entry, { file = JOURNAL_FILE, now = () => new Date } = {}) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, JSON.stringify({ at: now().toISOString(), ...entry }) + '\n');
+}
+
+export function readJournal({ file = JOURNAL_FILE, last = 20 } = {}) {
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
+  const lines = text.split('\n').filter((l) => l.trim());
+  return lines.slice(-last).map((l) => { try { return JSON.parse(l); } catch { return { raw: l }; } });
+}
+
 // attach：连接已开调试端口的实例。零侵入——只验证可达并写会话
 export async function attach(port, { appName = null } = {}) {
   const version = await probeVersion(port); // 不通直接抛
   const session = { mode: 'attach', port, app: appName, pid: null, startedAt: new Date().toISOString(), browser: version.Browser ?? '' };
   writeSession(session);
+  appendJournal({ event: 'attach', app: session.app, port, pid: null });
   return session;
 }
 
@@ -77,9 +92,29 @@ function pidsWithTxt(result, target) {
 // 只认一个判据：可执行文件路径完全相等（lsof 的 txt 项）。不按名字找——Electron 应用的可执行文件普遍叫 Electron；
 // 也不按命令行找——命令行里带这个路径的可能只是祖先进程（比如把它写进了脚本的 shell），而这份名单会被 SIGTERM。
 // 代价：app 改写进程标题也不受影响（2026-12-23 实测 ZCode 4.2.1，ps 只显示「ZCode」，pgrep -f 找不到，lsof 找得到）。
-// Windows 或没有 lsof 时返回 []——不误报；启动失败由 waitReady 兜底报错。
+// Windows 用 tasklist 按映像名找（同一套「找出在跑的实例」逻辑的平台命令；lsof 按 txt 路径精确到可执行文件，
+// tasklist 只能到映像名——Electron 应用的主进程普遍就叫 <App>.exe，误报的把关在 launch 确认文案，由用户确认）。
+// 没有 lsof 的平台返回 []——不误报；启动失败由 waitReady 兜底报错。
 export function findRunningInstances(binaryPath, { platform = process.platform, run = spawnSync } = {}) {
-  if (platform === 'win32') return [];
+  if (platform === 'win32') {
+    // 不能用 path.basename：宿主平台（如 darwin）的分隔符是 /，不认 Windows 的 \。按两种分隔符都拆
+    const image = String(binaryPath ?? '').split(/[\\/]/).pop();
+    if (!image) return [];
+    let r;
+    try {
+      r = run('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' });
+    } catch {
+      return [];
+    }
+    const out = String(r?.stdout ?? '');
+    if (r?.error || r?.status !== 0 || out.includes('信息:') || out.toLowerCase().includes('info:')) return [];
+    const pids = [];
+    for (const line of out.split('\n')) {
+      const m = line.match(/^"([^"]*)","(\d+)"/);
+      if (m && m[1].toLowerCase() === image.toLowerCase()) pids.push(Number(m[2]));
+    }
+    return [...new Set(pids)].sort((a, b) => a - b);
+  }
   const comm = commPrefix(path.basename(binaryPath));
   if (!comm) return [];
   // -a = 条件 AND；-c 按进程名前缀缩小范围（会连带 ZCode Helper / Electron Helper，靠 txt 路径精确过滤）
@@ -109,16 +144,6 @@ async function waitPidsGone(pids, timeoutMs, isAlive = alive) {
     rest = pids.filter(isAlive);
   }
   return rest;
-}
-
-// 发出启动请求 ≠ 已经起来：等到「以它为可执行文件的进程」出现才算恢复，最多等 timeoutMs
-async function waitInstanceUp(find, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  do {
-    if (find().length > 0) return true;
-    await sleep(300);
-  } while (Date.now() < deadline);
-  return find().length > 0;
 }
 
 function alive(pid) {
@@ -240,7 +265,7 @@ function fireAndForget(child) {
 //   - 其他情况 → 直接 spawn（自成进程组：发出它的终端关闭不会把它带走）
 // 返回 { via, child, errLog }
 function startApp(binary, port, { name, platform = process.platform, env = launchEnv(), extraEnv = {}, spawnFn = spawn, transport = null, node = null }) {
-  const merged = { ...env, ...extraEnv }; // pattern 的 launch_env 覆盖在净化过的环境之上；stop 的恢复启动不带它
+  const merged = { ...env, ...extraEnv }; // pattern 的 launch_env 覆盖在净化过的环境之上；实例常驻，这套环境跟着实例走（直到 app 被完全退出）
   if (transport === 'pipe') return startPipeApp(binary, port, { name, env: merged, spawnFn, node: node ?? daemonNode() });
   const args = [`--remote-debugging-port=${port}`];
   const bundle = bundleOf(binary);
@@ -260,7 +285,7 @@ function startApp(binary, port, { name, platform = process.platform, env = launc
 // ---------- transport: pipe（Figma 126.1.2 起静默丢弃 --remote-debugging-port，只认 --remote-debugging-pipe） ----------
 // 管道方式要求 app 是「父进程」的子进程：常驻的 pipedaemon.mjs 直接 spawn 它、持有两条管道，并在 127.0.0.1:<端口> 上
 // 模拟 DevTools 端点，对其它模块来说与真正的调试端口无异。代价：不再经 open（LaunchServices）启动——macOS 的隐私权限
-//（麦克风 / 屏幕 / 自动化）归属可能算到启动桥接进程的那个进程头上；不要手杀桥接进程（管道一断 app 可能跟着走），用 stop。
+//（麦克风 / 屏幕 / 自动化）归属可能算到启动桥接进程的那个进程头上；不要手杀桥接进程（管道一断 app 可能跟着走）。
 export function daemonNode({ execPath = process.execPath, electron = process.versions.electron, run = spawnSync } = {}) {
   if (!electron) return execPath;
   const r = run('node', ['--version'], { encoding: 'utf8' });
@@ -296,7 +321,7 @@ const LAUNCH_FAILURE_HINT = [
 const PIPE_FAILURE_HINT = [
   'transport: pipe 的 app 是由桥接进程（scripts/pipedaemon.mjs）以子进程方式启动的：',
   '  ⑤ 它可能要求经由系统（open）启动才能正常起来（单实例、登录态、隐私权限归属）——先正常打开一次确认它能起来，再按 pattern 的记录排查；',
-  '  ⑥ 不要手杀桥接进程：管道一断 app 可能跟着退出。用 cdpa.mjs stop。',
+  '  ⑥ 不要手杀桥接进程：管道一断 app 可能跟着退出。实例是常驻的，用完 cdpa.mjs detach 解绑即可。',
 ].join('\n');
 
 function readTail(file, max = 1200) {
@@ -361,7 +386,7 @@ export async function launch(pattern, {
   // pattern 的 launch_env：确认之前先解析——声明不合法就动手前报错
   const extraEnv = launchExtraEnv(pattern.meta);
   const envNote = Object.keys(extraEnv).length > 0
-    ? `\n启动时按 pattern 的 launch_env 注入环境变量：${Object.entries(extraEnv).map(([k, v]) => `${k}=${v}`).join('、')}（只对这次调试实例生效；app 在这个环境下的行为可能与平时不同，以 pattern 的记录为准；stop 后的正常启动不带）。`
+    ? `\n启动时按 pattern 的 launch_env 注入环境变量：${Object.entries(extraEnv).map(([k, v]) => `${k}=${v}`).join('、')}（实例常驻，这套环境一直生效：app 在这个环境下的行为可能与平时不同，以 pattern 的记录为准；cdpa.mjs detach 不还原环境——要回到平时的环境，手动完全退出 app 后自己正常打开）。`
     : '';
   const warn = versionWarning(name, versionOf(pattern.meta, { platform }), pattern.meta.verified_app_version);
   if (warn) console.error(`${warn}launch 后先 cdpa.mjs doctor ${name}，红了按 pattern-discipline 回写。`);
@@ -420,6 +445,7 @@ export async function launch(pattern, {
     ...(Object.keys(extraEnv).length > 0 ? { launch_env: extraEnv } : {}), // 这次调试实例是在哪些环境变量下起来的
   };
   writeSession(session);
+  appendJournal({ event: 'launch', app: name, port, pid: session.pid, transport: transport ?? 'direct' });
   return { ...session, drifted, targetReady };
 }
 
@@ -446,95 +472,15 @@ export async function waitTargetReady(port, ref, { timeoutMs = 10000, list = lis
   return false;
 }
 
-// 经 CDP 请 app 自己正常退出（Browser.close，走的是 app 自己的退出流程，等价于用户 ⌘Q）：只对开着调试端口的实例可行，优先于信号。
-// 2026-12-23 实测 WorkBuddy 5.13.2：主进程收到 SIGTERM 不退出（子进程退了，主进程 30 秒后仍在、调试口照常开着），
-// Browser.close 则 0.5 秒内退出，app 自己的 shutdown 钩子也跑了。端口不通、对端不是 CDP、发送失败一律返回 false——交给调用方走信号路径
-export async function requestCdpClose(port, { fetchFn = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, timeoutMs = 3000 } = {}) {
-  if (typeof WebSocketImpl !== 'function') return false;
-  let wsUrl;
-  try {
-    const res = await fetchFn(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return false;
-    wsUrl = (await res.json())?.webSocketDebuggerUrl;
-  } catch {
-    return false;
-  }
-  if (!wsUrl) return false;
-  try {
-    const ws = new WebSocketImpl(wsUrl);
-    return await new Promise((resolve) => {
-      // 每条路径都要把连接关掉：app 不认 Browser.close 也不主动断开时（2026-12-25 实测 MiniMax Design 4.0.24 如此），
-      // 挂着的 WebSocket 句柄会让 CLI 在打印完结果后停不住进程，一直卡到对端自己超时（当时实测挂了 3 分钟）
-      let timer;
-      const finish = (value, closeDelayMs = 0) => {
-        if (timer) clearTimeout(timer);
-        const closer = setTimeout(() => { try { ws.close(); } catch { /* 已关 */ } }, closeDelayMs);
-        closer.unref?.(); // 只是善后，不许它拖住进程
-        resolve(value);
-      };
-      timer = setTimeout(() => finish(false), timeoutMs);
-      ws.onopen = () => {
-        try {
-          ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
-        } catch {
-          finish(false);
-          return;
-        }
-        finish(true, 250); // 稍等 250ms 让消息刷出去再关（close 之前队列消息应先发出，但各实现不完全一致）。不等回应：
-        // Browser.close 正常情况下对端直接断开连接，没有回应。退没退由调用方盯进程
-      };
-      ws.onerror = () => finish(false);
-    });
-  } catch {
-    return false;
-  }
-}
-
-// stop：结束带调试参数的实例并恢复正常启动（后台还原，不抢前台）；attach 会话只清记录（零侵入）
-export async function stop(session, { env = process.env, platform = process.platform, spawnFn = spawn, instances = findRunningInstances, terminate = terminateInstances, cdpClose = requestCdpClose, gracefulQuit = appleQuit, isAlive = alive, closeWaitMs = 8000, quitGraceMs = 20000, relaunchWaitMs = 10000 } = {}) {
-  if (session.mode !== 'launch' || !session.pid) {
-    clearSession();
-    return { stopped: false, relaunched: false, note: 'attach 会话零侵入，已清会话记录（目标进程未动）' };
-  }
-  // 目标 = 会话记的主进程 + 现在仍以它为可执行文件的进程
-  const known = () => [...new Set([session.pid, ...(session.binary ? instances(session.binary, { platform }) : [])])];
-  // ① 先请它自己正常退出（CDP Browser.close）：有状态要落盘的 app 走自己的退出流程最干净；端口已断 / 不认这条命令 → false
-  const askedCdp = session.port ? await cdpClose(session.port) : false;
-  let remaining = [];
-  let asked = askedCdp;
-  let quitNote = ''; // Apple Event 想用没用成的原因——CLI 会把它带进失败提示，帮用户分清是没授权还是 app 不认
-  if (askedCdp) remaining = await waitPidsGone(known(), closeWaitMs, isAlive);
-  // ② CDP 请不成或没退干净 → darwin 上退而求其次：Apple Event quit（多轮尝试，等它退出流程走完）
-  if (!askedCdp || remaining.length > 0) {
-    const q = await quitUntilGone(session.binary ? bundleOf(session.binary) : null, known, { gracefulQuit, isAlive, waitGoneMs: closeWaitMs, graceMs: quitGraceMs, pollFirst: askedCdp });
-    if (q.asked) asked = true;
-    quitNote = q.quitNote;
-    remaining = q.remaining;
-  }
-  // ③ 都没请成或没退干净 → SIGTERM。宽松：退不掉也不强杀，照样清会话，并把残留 pid 报给调用方
-  if (!asked || remaining.length > 0) {
-    const targets = known();
-    remaining = targets.length > 0 ? await terminate('调试实例', targets, { strict: false }) : [];
-  }
-  const binary = session.binary;
-  let relaunched = false;
-  let relaunchDetected = false;
-  // 调试实例还活着就不拉新实例：单实例锁会把这次启动移交给旧实例（调试口继续开着）；等用户手动完全退出后再正常打开
-  if (binary && remaining.length === 0) {
-    const bundle = bundleOf(binary);
-    if (platform === 'darwin' && bundle) {
-      fireAndForget(spawnFn('open', ['-g', '-a', bundle], { stdio: 'ignore', env: launchEnv(env) }));
-      relaunched = true;
-    } else {
-      fireAndForget(spawnFn(binary, [], { stdio: 'ignore', detached: true, env: launchEnv(env) }));
-      relaunched = true;
-    }
-    // 发出请求 ≠ 已经起来，等到看见进程才算恢复（2026-12-23 实测 WorkBuddy：stop 刚返回就 launch，launch 以为 app 没在跑又起了一个，
-    // 新实例输掉单实例锁竞争后带着调试参数退出，留下的是没调试口的那个）
-    relaunchDetected = await waitInstanceUp(() => instances(binary, { platform }), relaunchWaitMs);
-  }
-  clearSession();
-  return { stopped: remaining.length === 0, relaunched, relaunchDetected, remaining, quitNote };
+// detach：结束本轮使用——纯解绑，实例常驻（项目默认形态：app 已启动且调试口开着 → 下次 launch / use 直接复用）。
+// 实例（调试进程 / pipe 桥接进程）与调试口一概不动；会话记录保留（只补 endedAt，requireConn 视为无活动会话），
+// 事件追加到 sessions.jsonl 留痕。「退出调试实例并恢复正常启动」的还原语义已按 2026-12-25 拍板删除——
+// launch 确认文案就是风险告知，确认之后实例怎么退出（以及何时退出）由用户自己决定
+export async function detach(session, { now = () => new Date } = {}) {
+  const at = now().toISOString();
+  writeSession({ ...session, endedAt: at });
+  appendJournal({ event: 'detach', app: session.app ?? null, port: session.port ?? null, pid: session.pid ?? null });
+  return { detached: true, app: session.app ?? null, port: session.port ?? null, pid: session.pid ?? null, endedAt: at };
 }
 
 async function defaultConfirm(prompt) {

@@ -15,7 +15,7 @@
 5. **launch 从严**：`launch` 会完全退出正在用的 app 再注入调试参数重启——实现上必须在执行前明确输出将受影响的应用并等待确认（`--yes` 跳过仅限 CI/脚本场景）。浏览器（`attach_only: true` 的 pattern）永不 launch。pattern 的 `launch_env`（launch 时注入的环境变量）必须在确认文案里点名，只写真机验证过副作用的变量（如开发态换了一套登录态）。
 6. **中文**：文档、注释、提交说明外的交互一律中文；commit message 用英文 conventional commits（`feat:` `fix:` `docs:` `chore:` `test:`）。
 7. **只面向 agent**：仓库根目录就是 skill（照 web-access 形态），不提供 npm 包与全局命令；入口是 `node <skill>/scripts/cdpa.mjs <命令>`，文档与脚本提示里写作 `cdpa.mjs <命令>`。
-8. **只走 CDP**：操作软件的唯一通道是 CDP（含 CDP 自己的 Accessibility / Input 域；浏览器经 web-access 那条已获授权的 CDP 连接）。打不开调试口的软件就是**不支持**——登记到 `patterns/registry.json` 的 `unsupported`（中文名、slug、bundle id、实测版本、原因、核对日期），README 的「已知不支持」与 troubleshooting 同步写明；不引入 CDP 之外的通道（系统级无障碍树、UI 脚本、改 app 包或注入代码去撬厂商的开关）来凑支持。让调试口开得出来的办法里，`transport: pipe` 与 pattern 的 `launch_env`（厂商自己留的环境变量条件）算 CDP 通路，可以用。launch / stop 用 Apple Event 请 app 退出属于生命周期管理，不算操作通道。
+8. **只走 CDP**：操作软件的唯一通道是 CDP（含 CDP 自己的 Accessibility / Input 域；浏览器经 web-access 那条已获授权的 CDP 连接）。打不开调试口的软件就是**不支持**——登记到 `patterns/registry.json` 的 `unsupported`（中文名、slug、bundle id、实测版本、原因、核对日期），README 的「已知不支持」与 troubleshooting 同步写明；不引入 CDP 之外的通道（系统级无障碍树、UI 脚本、改 app 包或注入代码去撬厂商的开关）来凑支持。让调试口开得出来的办法里，`transport: pipe` 与 pattern 的 `launch_env`（厂商自己留的环境变量条件）算 CDP 通路，可以用。launch 用 Apple Event 请在跑的旧实例退出属于生命周期管理，不算操作通道（detach 纯解绑，不碰进程）。
 
 ## 结构速览
 

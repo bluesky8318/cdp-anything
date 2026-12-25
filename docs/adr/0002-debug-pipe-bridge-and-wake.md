@@ -24,7 +24,7 @@
 
 - pattern 声明 `transport: pipe`。`cdpa.mjs launch <app>` 不再 `open` / 直接 spawn，而是起一个自成一组的常驻进程 `scripts/pipedaemon.mjs`（ppid 归 1，终端关了也不带走 app），由它直接 spawn 可执行文件，stdio 多出两条管道。
 - 桥接在注册端口上模拟 DevTools 端点：`GET /json/version`、`GET /json/list`（来自 `Target.getTargets`，补上 `webSocketDebuggerUrl`）、`/devtools/page/<id>`（`Target.attachToTarget {flatten:true}` + 按 sessionId 转发）、`/devtools/browser/<id>`。WebSocket 服务端是 Node 标准库手写的（零依赖铁律）。cdp.mjs / resolve / doctor 完全不知道背后是管道。
-- 会话里记 `transport: pipe`，pid 是桥接进程（app 是它的子进程）。stop 结束桥接进程：它先经管道发 `Browser.close` 请 app 自己退出，等不到再 SIGTERM / SIGKILL。**不要手杀桥接进程**——管道一断 app 可能跟着退出。
+- 会话里记 `transport: pipe`，pid 是桥接进程（app 是它的子进程）。stop 结束桥接进程：它先经管道发 `Browser.close` 请 app 自己退出，等不到再 SIGTERM / SIGKILL。**不要手杀桥接进程**——管道一断 app 可能跟着退出。（2026-12-25 起 `stop` 改名 `detach` 且纯解绑：桥接进程与 app 都常驻，见 CHANGELOG。）
 - 边界：管道只能在启动时继承，所以这类 app **只能 launch、不能 attach**（运行中的实例没有调试通道）；`transport: pipe` 不能与 `attach_only` 同写（validate 拒绝）。安全面：桥接只听 loopback，会话期间本机任意进程同样能经它完全控制 app——与调试端口等价，见 [security-notes](../security-notes.md)。
 - 安全面实现细节：Host 头只认本机（防 DNS rebinding）；单条消息上限 64MB；找不到 target 时按 DevTools 的惯例回 1008 关闭码。
 

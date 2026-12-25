@@ -6,11 +6,11 @@
 
 缓解措施（cdpa 内建）：
 
-- 会话制：`launch` 注入端口，`stop` 杀掉带调试参数的实例并恢复正常启动——端口只在会话内存在
+- 会话制：`launch` 注入端口前明确确认；`detach` 解绑会话（2026-12-25 起实例常驻：进程与调试口保持运行以便复用，**风险面随之留存**——敏感 app 用完请手动完全退出）
 - `attach` 只连接、不改动进程；断连即结束
 - doctor / discover 的输出不含页面数据本身，只含结构信息与路径
 - 管道桥接（`transport: pipe`，如 Figma）：app 不开端口、只经继承来的管道通信；cdpa 用常驻桥接进程持有管道，并在 `127.0.0.1:<注册端口>` 上模拟 DevTools 端点。安全面与调试端口**等价**（同样只听 loopback、同样只在会话内存在），见 [docs/security-notes.md](docs/security-notes.md)
-- pattern 的 `launch_env`（launch 时注入的环境变量）在确认文案里点名，只对调试实例生效、stop 后的正常启动不带；它可能让 app 换一套登录态（如 WorkBuddy 国内版 5.14.0 的开发态），launch 前先让用户知道
+- pattern 的 `launch_env`（launch 时注入的环境变量）在确认文案里点名，随实例常驻（detach 不还原环境——要回平时环境，手动完全退出 app 后自己正常打开）；它可能让 app 换一套登录态（如 WorkBuddy 国内版 5.14.0 的开发态），launch 前先让用户知道
 
 ## 已知边界
 

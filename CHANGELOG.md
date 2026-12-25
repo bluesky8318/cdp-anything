@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 变更（破坏性）
+
+- **`stop` 改名 `detach`，且语义从「还原」改为「纯解绑」**：不再退出调试实例、不再恢复正常启动。launch 起的实例（含 `transport: pipe` 的桥接进程与它 spawn 的 app）在 detach 后照常运行，调试口保持打开，下次 `use` / `launch`（端口在线自动转 attach）/ `attach` 直接复用——免得每次任务都重启 app。没有兼容别名：调用 `stop` 直接报未知命令。
+- **会话与事件留痕**：`detach` 不再删除会话记录（补 `endedAt`，内容可回溯）；attach / launch / use / detach 事件追加写入 `~/.cdp-anything/sessions.jsonl`，`cdpa.mjs session --history` 看最近 20 条。对已解绑的会话执行操作命令会提示先 `use` / `attach` / `launch` 重新连上。
+- **launch_env 随实例常驻**：注入的环境变量不再有「恢复正常启动」这一步可还原——要回到平时的环境（如 WorkBuddy 开发态的另一套登录态），手动完全退出 app 后自己正常打开。确认文案已按此口径更新。
+- **安全口径**：实例常驻 = 调试口（本机提权面）持续存在。launch 的确认文案就是风险告知；敏感 app 用完建议手动完全退出。SKILL.md / README / SECURITY / security-notes / lifecycle / troubleshooting 已同步。
+
+### 新增
+
+- **`cdpa.mjs apps` 三态**：● 可连接 / ○ 已安装未运行 / ✗ 未安装（按 pattern 里 binary 候选路径的存在性检查，一套逻辑三平台通用；注册表旧路径失效时以当下为准）。`resolve` 报错同步区分「未安装」（没有候选可执行文件）与「离线」（装了但调试口无响应）。
+- **Windows 实例检测**：`findRunningInstances` 在 win32 用 `tasklist` 按映像名找——「已运行但没开调试口 → 先确认再退再开」的流程此前在 Windows 上失效（检测恒返回空）。
+- **CI 三平台 matrix**：ubuntu / macos / windows 都跑单测（测试里的临时目录改用 `os.tmpdir()`，不再写死 `/tmp`）。
+
 ## [0.5.0] - 2026-12-25
 
 ### 新增

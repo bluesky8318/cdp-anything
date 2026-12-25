@@ -234,7 +234,7 @@ export async function appsWithStatus({ timeoutMs = 600 } = {}) {
         detail = c.detail;
         browser = c.browser;
       } catch { /* 未运行：detail 保持「proxy 未运行」 */ }
-      return { name: e.name, port: null, backend: 'web-access', proxy, status, browser, detail, source: e.source, verified, hasPattern, binary: null };
+      return { name: e.name, port: null, backend: 'web-access', proxy, status, browser, detail, source: e.source, verified, hasPattern, binary: null, installed: null }; // 浏览器本体不经 binary 探测
     }
     let status = 'offline';
     let browser = '';
@@ -244,26 +244,38 @@ export async function appsWithStatus({ timeoutMs = 600 } = {}) {
       status = 'online';
       browser = v.Browser ?? '';
     } catch { /* 离线 */ }
-    let binary = e.binary ?? null;
-    if (!binary && hasPattern) {
-      try { binary = resolveBinary({ binary: loadBinaryOnly(patternFile), app: e.name }); } catch { binary = null; }
+    // 注册表条目的 binary 字段是名称路由的 app 名（不是路径），不能拿来探测存在性——候选一律来自 pattern。
+    // installed = pattern 的 binary 候选在本机是否有「存在且是文件」的命中（resolveBinary 内建该判定，一套逻辑三平台）；
+    // pattern 缺失 → null（无从判断）；web-access → null（不探测浏览器本体）
+    let installed = null;
+    let binary = null;
+    if (hasPattern) {
+      try { binary = resolveBinary({ binary: loadBinaryOnly(patternFile), app: e.name }); installed = true; } catch { installed = false; }
     }
-    return { name: e.name, port: Number(e.port), backend: 'direct', status, browser, source: e.source, verified, hasPattern, binary };
+    return { name: e.name, port: Number(e.port), backend: 'direct', status, browser, source: e.source, verified, hasPattern, binary, installed };
   }));
 }
 
-// 只读 frontmatter 的 binary 字段（避免整个 pattern 加载的开销与耦合）
+// 只读 frontmatter 的 binary 字段（避免整个 pattern 加载的开销与耦合）。值是项目 frontmatter 的宽松标量
+//（路径可以不带引号），不能用 JSON.parse——实测 `darwin: [/Applications/Doubao.app/…]` 会炸；
+// 两种写法都认：内联数组 `darwin: [a, b]` 与列表项 `darwin:` + `  - a`
 function loadBinaryOnly(file) {
   const text = fs.readFileSync(file, 'utf8').slice(0, 4000);
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/m);
   if (!m) return {};
   const b = {};
-  let current = null;
+  let section = null; // 'binary' —— 正在读 binary 块
+  let platform = null; // 正在读哪个平台的候选列表
+  const clean = (x) => x.trim().replace(/^["']+|["']+$/g, '');
+  const parseList = (v) => (v.startsWith('[') ? v.slice(1, -1).split(',').map(clean).filter((x) => x !== '') : [clean(v)]);
   for (const line of m[1].split(/\r?\n/)) {
     const km = line.match(/^(\w+):\s*(.*)$/);
-    if (km) { current = km[1] === 'binary' ? 'binary' : null; continue; }
-    const child = line.match(/^\s+(darwin|linux|win):\s*(\[.*\])\s*$/);
-    if (child && current === 'binary') { try { b[child[1]] = JSON.parse(child[2]); } catch { /* 忽略 */ } }
+    if (km) { section = km[1] === 'binary' ? 'binary' : null; platform = null; continue; }
+    if (section !== 'binary') continue;
+    const child = line.match(/^\s+(darwin|linux|win):\s*(.*)$/);
+    if (child) { platform = child[1]; b[platform] = []; const v = child[2].trim(); if (v) b[platform].push(...parseList(v)); continue; }
+    const item = line.match(/^\s+-\s*(.+)$/);
+    if (item && platform) b[platform].push(clean(item[1]));
   }
   return b;
 }

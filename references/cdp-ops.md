@@ -13,9 +13,9 @@ pattern 还能替省略 `--target` 的情况声明两条规则（显式 `--targe
 | `cdpa.mjs use <app>` | 按名字切到已注册的软件（桌面 app 探注册端口；浏览器走 web-access），写入会话 |
 | `cdpa.mjs attach <端口> [--app <名>]` | 连接已开调试端口的实例（零侵入） |
 | `cdpa.mjs launch <app> [--yes]` | 冷启动注入（须确认；attach_only 拒绝）；`transport: pipe` 的 app（如 Figma）由桥接进程带 `--remote-debugging-pipe` 启动，并在注册端口上模拟 DevTools 端点 |
-| `cdpa.mjs stop [<app>]` | 结束 launch 实例并恢复正常启动 |
+| `cdpa.mjs detach [<app>]` | 解绑当前会话，实例常驻：进程与调试口不动，下次 use / launch / attach 直接复用；事件留痕 `~/.cdp-anything/sessions.jsonl`（敏感 app 用完建议手动完全退出，调试口开着=本机任意进程可控制它） |
 | `cdpa.mjs doctor <app> [--json] [--target <ref>]` | 跑 pattern 检查点，输出 n/n passed；有不过的 exit 1（`--json` 把整份报告打到 stdout） |
-| `cdpa.mjs session` | 查看当前会话 |
+| `cdpa.mjs session [--history]` | 查看当前会话；`--history` 看最近 20 条留痕事件（attach / launch / use / detach） |
 
 ## 原子操作 ↔ web-access 对照
 

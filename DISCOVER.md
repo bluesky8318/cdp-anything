@@ -54,7 +54,7 @@
 ### 阶段 7 · 验收
 
 - `cdpa.mjs doctor <app>` 全绿（n/n passed）
-- ≥3 个语义操作端到端走通（launch 的 app 需验证 stop 后恢复正常启动、无残留调试端口）
+- ≥3 个语义操作端到端走通（launch 的 app 需验证 detach 后实例保持运行、调试口仍在线可直接复用）
 - 注册进本机注册表：pattern 放 `~/.cdp-anything/patterns/` → `cdpa.mjs register <app>`（格式校验 + doctor 全绿才放行，自动分配 9300-9399 段固定端口）
 - 💡 **贡献**：探索出的新 pattern 或对已有 pattern 的增强，欢迎提 issue（app wishlist）或按 CONTRIBUTING.md 提 PR——本机经验开源化，是本项目迭代的唯一方式
 

@@ -10,7 +10,7 @@
 
 | 组成 | 在哪 | 做什么 |
 |---|---|---|
-| 入口脚本 | `scripts/cdpa.mjs` | agent 用 `node <skill>/scripts/cdpa.mjs <命令>` 调用：生命周期（launch / attach / stop）、CDP 原子操作、doctor 检查点 |
+| 入口脚本 | `scripts/cdpa.mjs` | agent 用 `node <skill>/scripts/cdpa.mjs <命令>` 调用：生命周期（launch / attach / detach）、CDP 原子操作、doctor 检查点 |
 | 说明书 | `SKILL.md` + `references/` | 何时用、纪律（launch 须确认、失败回退、验证后回写）、命令速查 |
 | pattern | `patterns/` | 每软件的经验：拓扑、语义操作、检查点、坑；agent 读、doctor 校验 |
 
@@ -42,11 +42,11 @@ cdpa.mjs doctor xiaodouya           # 跑 pattern 检查点，输出 n/n passed
 
 cdpa.mjs launch doubao               # 没开调试口的桌面 app：确认后带参数冷启动（已运行的会先请它退出）
 cdpa.mjs use doubao                   # 豆包这类 agent：之后按 pattern 的「派发一个任务并等它完成」发任务、读回复
-cdpa.mjs stop doubao                 # 用完还原：结束调试实例，恢复正常启动
+cdpa.mjs detach doubao               # 用完解绑：实例常驻（进程与调试口不动），下次直接复用
 
 cdpa.mjs launch figma                # 只认调试管道的 app（Figma）：确认后由桥接进程带管道启动，端口照常
 cdpa.mjs wake --hold 5000 &          # 窗口被挡住时页面不推进：先让页面按可见运行（后台保持 5 秒），不抢焦点
-cdpa.mjs screenshot -o /tmp/figma.png && cdpa.mjs stop figma
+cdpa.mjs screenshot -o /tmp/figma.png && cdpa.mjs detach figma
 
 cdpa.mjs register chrome             # 浏览器首次：申请一次授权 + 真机验证（需要 web-access）
 cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
@@ -63,7 +63,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | WorkBuddy AI（国际版） | `workbuddy-ai` | 派发任务、等完成、读回复、运行中停止、切换会话 | 5.12.5 | agent 类，发送消耗额度 |
 | WorkBuddy（国内版） | `workbuddy` | 同上（在 5.14.0 开发态上验证过） | 5.14.0 | **5.14.0 起厂商剥离了命令行调试开关**，只在 `NODE_ENV=development` 下保留——pattern 用 `launch_env` 打开调试口；调试实例是另一套登录态，第一次 launch 后要在里面登录一次（之后不用）。见 pattern |
 | Figma | `figma` | 读首页状态、首页搜索、打开文件并截图、关标签（全部只读） | 126.13.7 | 只认 `--remote-debugging-pipe`（`transport: pipe`，只能 launch）；窗口被挡住时要先 `wake`；不收录任何写入操作 |
-| MiniMax Design | `minimax-design` | 读画布节点清单、读回复与生成状态、输入并发送创作指令、等生成完成、选中节点（画布内容为用户创作数据，只做指派的任务） | 4.0.24 | 图片生成约 2 分钟且消耗配额；「整理」/删节点/切项目不收录；stop 后进程退出偶尔拖几分钟，见 pattern |
+| MiniMax Design | `minimax-design` | 读画布节点清单、读回复与生成状态、输入并发送创作指令、等生成完成、选中节点（画布内容为用户创作数据，只做指派的任务） | 4.0.24 | 图片生成约 2 分钟且消耗配额；「整理」/删节点/切项目不收录 |
 | Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
 
 其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern。**本项目只走 CDP**：打不开调试口的软件就是不支持，不换系统无障碍树等旁路通道（[ADR-0003](docs/adr/0003-cdp-only-and-launch-env.md)）。
@@ -105,7 +105,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 ## 安全须知
 
-开调试端口 = 本机任意进程可完全控制该 app（读数据、执行 JS）。CDP 只绑 127.0.0.1，风险限于本机，但仍请：launch 用完即 `stop` 还原；敏感 app 只做只读操作。详见 [SECURITY.md](SECURITY.md) 与 [docs/security-notes.md](docs/security-notes.md)。**仅供自动化你自己的设备与账号。**
+开调试端口 = 本机任意进程可完全控制该 app（读数据、执行 JS）。CDP 只绑 127.0.0.1，风险限于本机，但仍请：launch 用完即 `detach` 解绑（2026-12-25 起实例常驻：进程与调试口保持运行，复用免重启）——调试口开着风险就在，敏感 app 用完请手动完全退出；敏感 app 只做只读操作。详见 [SECURITY.md](SECURITY.md) 与 [docs/security-notes.md](docs/security-notes.md)。**仅供自动化你自己的设备与账号。**
 
 ## 文档
 
