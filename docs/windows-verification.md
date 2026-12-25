@@ -146,7 +146,7 @@ node scripts/cdpa.mjs launch <app>
 ## 第 4 层（可选）· web-access 在 Windows 上
 
 ```powershell
-npx skills add eze-is/web-access
+npx skills add eze-is/web-access -g
 node scripts/check-deps.mjs
 node scripts/cdpa.mjs apps
 ```

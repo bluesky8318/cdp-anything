@@ -11,8 +11,8 @@
 
 | 用到什么 | 需要 web-access？ | 说明 |
 |---|---|---|
-| 安装本 skill（`npx skills add bluesky8318/cdp-anything`） | 不需要 | 本 skill 自身零 npm 依赖，只用 Node 22+ 标准库 |
-| 任何 `cdpa.mjs <命令>`（除 `help` / `version`） | **需要** | 未安装 → exit 2 并打印安装指引（`npx skills add eze-is/web-access`；装在别处则设 `CDPA_WEB_ACCESS_DIR`）。不自动安装、不静默跳过 |
+| 安装本 skill（`npx skills add bluesky8318/cdp-anything -g`，全局） | 不需要 | 本 skill 自身零 npm 依赖，只用 Node 22+ 标准库 |
+| 任何 `cdpa.mjs <命令>`（除 `help` / `version`） | **需要** | 未安装 → exit 2 并打印安装指引（`npx skills add eze-is/web-access -g`；装在别处则设 `CDPA_WEB_ACCESS_DIR`）。不自动安装、不静默跳过 |
 | `scripts/check-deps.mjs` | **需要** | 同上，exit 2 |
 | 桌面 app（Electron）的命令 | 技术上不经过它 | 连接由 `scripts/cdp.mjs` 直连 CDP 端口；但按强依赖规则，web-access 未安装时同样停下 |
 | 浏览器（chrome / edge）的命令 | **需要，且要它在运行并已连接** | 操作经它的 proxy（默认 `http://127.0.0.1:3456`）；不直连、不回退。proxy 不在默认地址时设环境变量 `CDPA_WEB_ACCESS_PROXY`（只有 `scripts/webaccess.mjs` 的一个常量，所有模块共用） |

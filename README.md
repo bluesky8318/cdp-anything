@@ -16,8 +16,10 @@
 
 ## 给 agent 安装
 
+装到**用户级全局**：本 skill 操作的是本机环境（调试口、进程、`~/.cdp-anything/`），不属于任何单个项目——全局装一次，任何项目里的 agent 都能用。
+
 ```bash
-npx skills add bluesky8318/cdp-anything
+npx skills add bluesky8318/cdp-anything -g
 ```
 
 依赖两样：
@@ -26,7 +28,7 @@ npx skills add bluesky8318/cdp-anything
 - **web-access skill（强依赖）**：浏览器后端经它的 proxy 操作；桌面 app 虽由本 skill 直连 CDP，同样以它为前置条件。未安装时所有命令停下（exit 2）并打印安装指引，由用户决定是否安装： proxy 不在默认地址（`127.0.0.1:3456`，比如跑了第二个实例）时设 `CDPA_WEB_ACCESS_PROXY`。
 
   ```bash
-  npx skills add eze-is/web-access
+  npx skills add eze-is/web-access -g
   ```
 
 ## 30 秒看懂
