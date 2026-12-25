@@ -2,7 +2,7 @@
 // direct（桌面 app）：注册端口 → 不在线时按 pattern 的 data_dir 读 DevToolsActivePort 再探一次 → 仍不在线则报错并给下一步
 // web-access（浏览器）：只认 /health 的 connected === true；proxy 不在或未连接都报错并给出下一步
 // 本模块只读：不写注册表、不写会话、不申请授权
-import { loadPattern } from './pattern.mjs';
+import { loadPattern, resolveBinary } from './pattern.mjs';
 import { allEntries, findUnsupported, unsupportedApps } from './registry.mjs';
 import { probeVersion } from './cdp.mjs';
 import { classifyHealth, DEFAULT_PROXY, getHealth } from './webaccess.mjs';
@@ -73,19 +73,20 @@ async function resolveDirect(name, entry, meta, { probe }) {
       try { browser = (await probe(active, { timeoutMs: 1500 })).Browser ?? ''; port = active; drifted = true; } catch { /* 仍不在线 */ }
     }
   }
-  if (!port) {
-    // 三种下一步，别指错路：attach_only（端口不是 cdpa 开的，如小豆芽 / 浏览器）→ 手动启动它；
-    // 外部固定端口（靠启动参数注入）→ 带参数启动或 attach；其余 → cdpa launch
-    const how = entry.attach_only
-      ? `请手动启动 ${name}，确认调试端口 ${entry.port} 已打开（attach_only：这个端口不是 cdpa 开的，cdpa 永不 launch 它），然后重试`
-      : entry.external
-        ? `端口 ${entry.port} 是外部固定端口（由启动参数决定）：请以 --remote-debugging-port=${entry.port} 启动 ${name}，或 cdpa.mjs attach <端口> --app ${name}`
-        : `cdpa.mjs launch ${name}（执行前会确认）`;
-    throw new Error(
-      `「${name}」离线（注册端口 ${entry.port ?? '-'} 无响应）。\n` +
-      `下一步：${how}。`,
-    );
-  }
+ if (!port) {
+   // 三种下一步，别指错路：attach_only（端口不是 cdpa 开的，如小豆芽 / 浏览器）→ 手动启动它；
+   // 外部固定端口（靠启动参数注入）→ 带参数启动或 attach；其余 → cdpa launch
+   const how = entry.attach_only
+     ? `请手动启动 ${name}，确认调试端口 ${entry.port} 已打开（attach_only：这个端口不是 cdpa 开的，cdpa 永不 launch 它），然后重试`
+     : entry.external
+       ? `端口 ${entry.port} 是外部固定端口（由启动参数决定）：请以 --remote-debugging-port=${entry.port} 启动 ${name}，或 cdpa.mjs attach <端口> --app ${name}`
+       : `cdpa.mjs launch ${name}（执行前会确认）`;
+    // 未安装区分：pattern 的 binary 候选在本机一个都不存在（同一套 fs.existsSync 探测，三平台一致）。
+    // 只换开头一句事实，下一步指引不变
+    let head = `「${name}」离线（注册端口 ${entry.port ?? '-'} 无响应）。`;
+    try { resolveBinary(meta); } catch { head = `「${name}」未安装（本机没有 pattern 候选路径里的可执行文件）。`; }
+    throw new Error(`${head}\n下一步：${how}。`);
+ }
   return { app: name, backend: 'direct', port, browser, source: entry.source, drifted, external: Boolean(entry.external) };
 }
 

@@ -141,7 +141,7 @@ function connect(url) {
   });
 }
 
-test('端点：/json/version 来自 Browser.getVersion，/json/list 来自 Target.getTargets 且不列 browser 型 target；其它路径 404、非 GET 405', { timeout: 30000 }, async (t) => {
+test('端点：/json/version 来自 Browser.getVersion，/json/list 来自 Target.getTargets 且不列 browser 型 target；其它路径 404、非 GET 405', { timeout: 30000, skip: process.platform === 'win32' ? 'transport: pipe 在 Windows 不支持（已知边界，守卫行为另有用例覆盖）' : false }, async (t) => {
   const { url, port } = await startFake(t);
   const v = await (await fetch(`${url}/json/version`)).json();
   assert.equal(v.Browser, 'Fake/1.0');
@@ -157,7 +157,7 @@ test('端点：/json/version 来自 Browser.getVersion，/json/list 来自 Targe
   assert.equal((await fetch(`${url}/json/version`, { method: 'POST' })).status, 405);
 });
 
-test('page 连接：先 attach 再转发（连接后立刻发的请求会排队），Runtime.evaluate 的结果 / 错误 / 事件 / 大消息都按 sessionId 回到各自客户端', { timeout: 30000 }, async (t) => {
+test('page 连接：先 attach 再转发（连接后立刻发的请求会排队），Runtime.evaluate 的结果 / 错误 / 事件 / 大消息都按 sessionId 回到各自客户端', { timeout: 30000, skip: process.platform === 'win32' ? 'transport: pipe 在 Windows 不支持（已知边界，守卫行为另有用例覆盖）' : false }, async (t) => {
   const { url, port } = await startFake(t);
   const a = await connect(`ws://127.0.0.1:${port}/devtools/page/page-1`);
   const b = await connect(`ws://127.0.0.1:${port}/devtools/page/page-1`);
@@ -176,7 +176,7 @@ test('page 连接：先 attach 再转发（连接后立刻发的请求会排队�
   b.ws.close();
 });
 
-test('browser 连接：消息原样进管道，浏览器级事件广播给所有 browser 连接；attach 不存在的 target → 以 1008 关闭', { timeout: 30000 }, async (t) => {
+test('browser 连接：消息原样进管道，浏览器级事件广播给所有 browser 连接；attach 不存在的 target → 以 1008 关闭', { timeout: 30000, skip: process.platform === 'win32' ? 'transport: pipe 在 Windows 不支持（已知边界，守卫行为另有用例覆盖）' : false }, async (t) => {
   const { app, port } = await startFake(t);
   const b1 = await connect(`ws://127.0.0.1:${port}/devtools/browser/anything`);
   const b2 = await connect(`ws://127.0.0.1:${port}/devtools/browser/anything`);
@@ -195,7 +195,7 @@ test('browser 连接：消息原样进管道，浏览器级事件广播给所有
   assert.equal(app.browser.closed, false);
 });
 
-test('连接断开 → 桥接替它 detach 会话；app 主动 detach（Target.detachedFromTarget）→ 对应连接以 1001 关闭', { timeout: 30000 }, async (t) => {
+test('连接断开 → 桥接替它 detach 会话；app 主动 detach（Target.detachedFromTarget）→ 对应连接以 1001 关闭', { timeout: 30000, skip: process.platform === 'win32' ? 'transport: pipe 在 Windows 不支持（已知边界，守卫行为另有用例覆盖）' : false }, async (t) => {
   const { port } = await startFake(t);
   const page = await connect(`ws://127.0.0.1:${port}/devtools/page/page-1`);
   await page.call('Runtime.evaluate', { expression: 'x' });
@@ -215,7 +215,7 @@ test('连接断开 → 桥接替它 detach 会话；app 主动 detach（Target.d
   browser.ws.close();
 });
 
-test('安全面：带 Origin 的 WebSocket 升级、非本机 Host 的请求都被拒（网页发起的连接 / DNS 重绑定打不进来）', { timeout: 30000 }, async (t) => {
+test('安全面：带 Origin 的 WebSocket 升级、非本机 Host 的请求都被拒（网页发起的连接 / DNS 重绑定打不进来）', { timeout: 30000, skip: process.platform === 'win32' ? 'transport: pipe 在 Windows 不支持（已知边界，守卫行为另有用例覆盖）' : false }, async (t) => {
   const { port } = await startFake(t);
   const raw = (headers) => new Promise((resolve) => {
     const s = net.connect(port, '127.0.0.1', () => {
@@ -236,7 +236,7 @@ test('安全面：带 Origin 的 WebSocket 升级、非本机 Host 的请求都�
   assert.equal((await fetch(`http://127.0.0.1:${port}/json/version`, { headers: { Origin: 'https://evil.example' } })).status, 403);
 });
 
-test('shutdown：发 Browser.close（app 回应后自己退出）→ 桥接以 0 退出、端口关闭；app 自己先退出 → 桥接跟着退出', { timeout: 30000 }, async (t) => {
+test('shutdown：发 Browser.close（app 回应后自己退出）→ 桥接以 0 退出、端口关闭；app 自己先退出 → 桥接跟着退出', { timeout: 30000, skip: process.platform === 'win32' ? 'transport: pipe 在 Windows 不支持（已知边界，守卫行为另有用例覆盖）' : false }, async (t) => {
   const { app, url, exits } = await startFake(t);
   // 先登记 exit 监听再触发退出，否则子进程退得比登记快就永远等不到
   const exited = new Promise((r) => app.child.once('exit', r));

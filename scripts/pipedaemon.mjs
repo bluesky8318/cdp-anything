@@ -10,7 +10,7 @@
 // 对 cdp.mjs / resolve / doctor / keys 等模块来说，它与真正的调试端口没有区别。
 //
 // 安全面与调试端口等价：只监听 127.0.0.1；拒绝带 Origin 的连接与非本机 Host（网页发起的
-// WebSocket、DNS 重绑定都打不进来）。桥接进程退出 = 管道断开，所以不要手杀它——用 cdpa.mjs stop。
+// WebSocket、DNS 重绑定都打不进来）。桥接进程退出 = 管道断开，所以不要手杀它——用完 cdpa.mjs detach 解绑（实例与桥接进程都常驻）。
 
 import fs from 'node:fs';
 import http from 'node:http';

@@ -8,7 +8,7 @@ CDP 端口（`--remote-debugging-port`）开启期间，**本机任意进程**�
 
 ## cdpa 的缓解
 
-- **会话制**（launch/stop）：调试端口只在会话内存在，stop 杀掉带参数实例并恢复正常启动
+- **会话制**（launch/attach/detach）：launch 注入端口前明确确认；detach 解绑会话——2026-12-25 起实例常驻，调试口在 detach 后保持打开（复用免重启），**风险面随之留存**，敏感 app 用完请手动完全退出
 - **attach 不改进程**：只连接既有实例，断连即止
 - **launch 从严**：执行前输出将退出的应用并等待确认
 - **浏览器 attach-only**：Chrome 是日常环境，cdpa 永不对它 launch
@@ -28,4 +28,4 @@ CDP 端口（`--remote-debugging-port`）开启期间，**本机任意进程**�
 
 `--remote-debugging-pipe`：app 经继承来的 fd 3/4 管道通信，自己不监听任何端口。有的 app（Figma 126.1.2 起）把端口开关丢掉、只认这种方式，所以 cdpa 实现了桥接：launch 时由常驻的 `scripts/pipedaemon.mjs`（Node）spawn app 并持有管道，同时在 `127.0.0.1:<注册端口>` 上模拟 DevTools 端点（`/json/version`、`/json/list`、页面与浏览器级 WebSocket），其余命令照常连注册端口。
 
-安全面与调试端口**等价**：桥接只听 loopback，但会话期间本机任意进程同样能经它完全控制 app——上面的风险模型与缓解（会话制、launch 从严、stop 收尾）原样适用。两点差异：管道只能在启动时继承，这类 app 只能 launch、不能 attach；桥接进程是 app 的父进程，不要手杀（用 `cdpa.mjs stop`，它会先请 app 自己退出）。
+安全面与调试端口**等价**：桥接只听 loopback，但实例运行期间本机任意进程同样能经它完全控制 app——上面的风险模型与缓解（会话制、launch 从严、用完解绑 / 敏感 app 退出）原样适用。两点差异：管道只能在启动时继承，这类 app 只能 launch、不能 attach；桥接进程是 app 的父进程，不要手杀——用 `cdpa.mjs detach` 解绑（实例与桥接进程都常驻），不想留了就整个退出 app

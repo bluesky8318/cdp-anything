@@ -36,9 +36,17 @@ test('resolveApp（direct）：注册端口离线 → 按 pattern 的数据目�
   assert.equal(r.browser, 'Obsidian/1.0');
 });
 
-test('resolveApp（direct）：彻底离线 → 报错并指向 launch', async () => {
+test('resolveApp（direct）：彻底离线 → 指向 launch；pattern 的 binary 候选一个都不存在时报「未安装」，有候选时报「离线」', async (t) => {
   await assert.rejects(
     () => resolveApp('obs', { entries: [{ name: 'obs', port: 9301, source: 'user' }], pattern: null, probe: down }),
+    /「obs」未安装（本机没有 pattern 候选路径里的可执行文件）[\s\S]*cdpa\.mjs launch obs/,
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-resolve2-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'Obsidian');
+  fs.writeFileSync(bin, '#!/bin/sh\n'); // 候选真实存在：装了，只是没开调试口 → 还是「离线」的说法
+  await assert.rejects(
+    () => resolveApp('obs', { entries: [{ name: 'obs', port: 9301, source: 'user' }], pattern: { meta: { app: 'obs', binary: { [platformKey()]: [bin] } } }, probe: down }),
     /「obs」离线（注册端口 9301 无响应）[\s\S]*cdpa\.mjs launch obs/,
   );
 });

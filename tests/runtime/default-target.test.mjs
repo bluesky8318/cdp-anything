@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 // default-target.test.mjs — 回归：pattern 的 default_target 决定省略 --target 时落在哪个窗口（多窗口 app 防落错）
 // 用假的 /json/list 模拟小豆芽的两个 page（粘贴板在前、主窗口在后）：没有 default_target 时会落到第一个 page = 粘贴板
 import test from 'node:test';
@@ -10,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileP = promisify(execFile);
-const CLI = new URL('../../scripts/cdpa.mjs', import.meta.url).pathname;
+const CLI = fileURLToPath(new URL('../../scripts/cdpa.mjs', import.meta.url));
 
 const CLIP = { id: 'CLIP', type: 'page', title: '粘贴板', url: 'file:///x/render/clipboard.html', webSocketDebuggerUrl: 'ws://127.0.0.1:1/clip' };
 const MAIN = { id: 'MAIN', type: 'page', title: '小豆芽', url: 'file:///x/render/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:1/main' };

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { VERSION } from '../../scripts/version.mjs';
 
-const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // Windows 检出是 CRLF，按内容匹配
 
 test('VERSION 是语义化版本号', () => {
   assert.match(VERSION, /^\d+\.\d+\.\d+$/);

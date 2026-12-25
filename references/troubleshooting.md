@@ -21,10 +21,9 @@
 | 同一页面几个 tab 的统计数加在一起 | tab 面板常驻挂载，只切换显示 | 选择器限定在当前面板内（如 `.ant-tabs-tabpane-active …`） |
 | launch 等满 20 秒报「调试端口没有就绪」，启动日志里没有任何提示 | app 在新版本里把调试开关静默剥掉了（实测 WorkBuddy 国内版 5.14.0），或者被别的机制拦下 | 先看 launch 开头有没有「⚠ 已安装版本 X，pattern 验证过的是 Y」——版本不一致就按 pattern-discipline 重验；确认是新版剥了开关 → 读它的主进程代码看剥离有没有条件（WorkBuddy 国内版 5.14.0 只在 `NODE_ENV=development` 下不剥 → pattern 的 `launch_env`，见 app_workbuddy.md）；无条件可用的标不支持 |
 | `use <app>` / `--app <app>` 报「不支持 CDP，本项目操作不了它」 | 这个软件已登记为打不开调试口（registry.json 的 `unsupported`） | 如实告诉用户；不换系统无障碍树等通道。厂商出了新版本、或发现有 `launch_env` / 管道这类条件时，重新核对后再接入 |
-| launch / stop 开头打印「⚠ 已安装版本 … pattern 验证过的是 …」 | app 自动升级了 | `cdpa.mjs doctor <app>` 看检查点与版本行；全绿也要把 pattern 里的语义操作挑关键的重验，再更新 `verified_app_version` |
-| 对 app 进程发 SIGTERM 后窗口关了、进程还在 | 这个 app 不响应 SIGTERM（实测 WorkBuddy） | cdpa 的 launch / stop 会先走 CDP `Browser.close` 与 Apple Event quit；手动处理用 `osascript -e 'tell application id "<bundle id>" to quit'`，不要 `kill -9` |
-| stop 报「✗ 调试实例没有完全退出（pid: …）（Apple Event 退出没有成功：…用户已取消。(-128)…）」 | `Browser.close` 之后有的 app 只关调试口、进程拖延几秒到几分钟才退（实测 MiniMax Design 4.0.24）；正在退出的 app 会取消新来的 Apple Event quit（-128），SIGTERM 也拦不住 | cdpa 已隔一拍自动重试 quit；仍失败就等它自己退完（几分钟内），期间别强杀（丢状态）。之后重跑 `cdpa.mjs stop <app>` 即可，无需手动清理 |
-| stop 之后立刻 launch，报「调试端口没有就绪」 | 恢复启动的实例还没起来，新实例输掉单实例锁竞争后退出 | 等 stop 报告恢复（或「没等到进程」）后再操作；先 `cdpa.mjs apps` 确认状态 |
+| launch 开头打印「⚠ 已安装版本 … pattern 验证过的是 …」 | app 自动升级了 | `cdpa.mjs doctor <app>` 看检查点与版本行；全绿也要把 pattern 里的语义操作挑关键的重验，再更新 `verified_app_version` |
+| 对 app 进程发 SIGTERM 后窗口关了、进程还在 | 这个 app 不响应 SIGTERM（实测 WorkBuddy） | cdpa 的 launch 会先走 CDP `Browser.close` 与 Apple Event quit；手动处理用 `osascript -e 'tell application id "<bundle id>" to quit'`，不要 `kill -9` |
+| launch 请退旧实例时报「✗ 调试实例没有完全退出（pid: …）（Apple Event 退出没有成功：…用户已取消。(-128)…）」 | 有的 app 收到 `Browser.close` 后只关调试口、进程拖延几秒到几分钟才退（实测 MiniMax Design 4.0.24）；正在退出的 app 会取消新来的 Apple Event quit（-128），SIGTERM 也拦不住 | cdpa 已隔一拍自动重试 quit；仍失败就等它自己退完（几分钟内），期间别强杀（丢状态），再重跑 `cdpa.mjs launch <app>`——实例已退出时会当「未运行」走正常启动，无需手动清理 |
 | launch 成功、端口在线，页面却一直停在「Loading」/ 骨架屏，`eval document.visibilityState` 是 hidden | 窗口被别的窗口完全挡住（macOS）：页面不渲染、rAF 不触发，只在可见时推进的加载卡住（实测 Figma 126.13.7 的文件编辑器与首页搜索） | 不抢焦点。对那个 target 跑 `cdpa.mjs wake --wait-until '<加载完成的条件>'`；首页类操作在后台挂 `cdpa.mjs wake --hold <ms>` 再做。会话断开后页面回到 hidden，已经加载完的不回退 |
 | `eval` / 自己写的勘察脚本对某个 target 永不返回 | 有的 target 不回应 Runtime.evaluate（实测 Figma 126.13.7 的无标题 page） | 不要对无标题的 target 求值；勘察脚本每一步都带超时。cdpa 选 target 时的探测（过滤器 / 量视口）已内置 1.5 秒上限，不会因此挂住 |
 | 报「默认 target 选不出来：N 个 target 匹配「…」，但没有一个满足 pattern 的 default_target_filter」 | 匹配 `default_target` 的 target 在，但默认视图还没加载出来（或已关闭） | 等几秒重试（窗口被挡住时先 `wake`）；`cdpa.mjs targets` 看现在有哪些；显式 `--target` 不经过滤器，由调用方自己负责 |

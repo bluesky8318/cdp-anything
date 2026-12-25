@@ -1,4 +1,4 @@
-// lifecycle-pipe.test.mjs — transport: pipe 的 launch / stop 分支：依赖全部注入，不碰真实 app
+// lifecycle-pipe.test.mjs — transport: pipe 的 launch / detach 分支：依赖全部注入，不碰真实 app
 // 真机行为（2026-12-23，Figma 126.13.7）记在 patterns/app_figma.md 与 references/lifecycle.md
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,26 +90,17 @@ test('launch：pattern 没声明 transport 时照旧走 --remote-debugging-port�
   assert.equal(s.transport, undefined);
 });
 
-test('stop（pipe 会话）：请退对象 = 桥接进程 pid + 以可执行文件运行的 app 进程；CDP 请退成功且都退了 → 不发信号、照常恢复启动', async () => {
+test('detach（pipe 会话）：纯解绑——桥接进程与 app 一概不动，会话补 endedAt 保留，事件留痕', async () => {
   const session = { mode: 'launch', port: 9361, app: 'demo', pid: 4242, binary: BIN, transport: 'pipe', via: 'pipe' };
   fs.writeFileSync(L.SESSION_FILE, JSON.stringify(session));
-  const terminated = [];
-  const opened = [];
-  const r = await L.stop(session, {
-    platform: 'darwin',
-    instances: () => [777],
-    terminate: async (name, pids) => { terminated.push(pids); return []; },
-    cdpClose: async (port) => port === 9361,
-    gracefulQuit: () => ({ tried: false, ok: false }),
-    isAlive: () => false,
-    spawnFn: (cmd, args) => { opened.push({ cmd, args }); return fakeChild(1); },
-    relaunchWaitMs: 10,
-  });
-  assert.deepEqual(terminated, [], '都退了就不发信号');
-  assert.equal(r.stopped, true);
-  assert.equal(r.relaunched, true);
-  assert.equal(opened[0].cmd, 'open');
-  assert.deepEqual(opened[0].args, ['-g', '-a', path.join(HOME, 'Demo.app')]);
+  const r = await L.detach(session);
+  assert.deepEqual(r, { detached: true, app: 'demo', port: 9361, pid: 4242, endedAt: r.endedAt });
+  const kept = JSON.parse(fs.readFileSync(L.SESSION_FILE, 'utf8'));
+  assert.equal(kept.transport, 'pipe'); // 会话记录整体保留（含 transport）
+  assert.equal(kept.endedAt != null, true);
+  const row = L.readJournal({}).at(-1); // 同上，journal 里可能已有其它事件
+  assert.equal(row.event, 'detach');
+  assert.equal(row.app, 'demo');
 });
 
 test('validateAppPattern：transport 只认 pipe；attach_only / 浏览器型不该声明它', () => {

@@ -7,4 +7,5 @@ export const CONFIG_DIR = path.resolve(process.env.CDPA_HOME || path.join(os.hom
 export const PATTERNS_DIR = path.join(CONFIG_DIR, 'patterns');
 export const REGISTRY_FILE = path.join(CONFIG_DIR, 'registry.json');
 export const SESSION_FILE = path.join(CONFIG_DIR, 'session.json');
+export const JOURNAL_FILE = path.join(CONFIG_DIR, 'sessions.jsonl');
 export const DISCOVER_DIR = path.join(CONFIG_DIR, 'discover');

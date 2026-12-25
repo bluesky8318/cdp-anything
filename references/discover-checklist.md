@@ -41,6 +41,6 @@
 ## 阶段 7 · 验收 ☐
 
 - [ ] `cdpa.mjs doctor <app>` 全绿（n/n passed）
-- [ ] launch 类：`cdpa.mjs stop` 后恢复正常启动、无残留调试端口
+- [ ] launch 类：`cdpa.mjs detach` 后实例保持运行、调试口仍在线可复用（复用是常驻语义的一半，也要验证）
 - [ ] 本机注册：pattern 放 `~/.cdp-anything/patterns/` → `cdpa.mjs register <app>` → 日常 `cdpa.mjs apps` / `cdpa.mjs launch <app>`
 - [ ] 💡 贡献回上游：提 issue 或按 CONTRIBUTING 提交 pattern + registry 条目（附 doctor 全绿输出）
