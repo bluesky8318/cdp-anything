@@ -94,7 +94,7 @@ test('findBinary：存在且是文件的候选命中；目录不算；全不存�
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-fb-'));
   const bin = dir + '/tool';
   fs.writeFileSync(bin, '#!/bin/sh\n');
-  const KEY = process.platform; // findBinary 缺省用当前平台
+  const KEY = process.platform === 'win32' ? 'win' : process.platform; // pattern 的平台键走 platformKey 映射（win32→win），别用原始 process.platform 当键
   assert.equal(findBinary({ binary: { [KEY]: [bin, '/no/such/a'] } }), bin); // 首个命中的返回
   assert.equal(findBinary({ binary: { [KEY]: dir } }), null); // 目录不是可执行文件
   assert.equal(findBinary({ binary: { [KEY]: ['/no/such/a'] } }), null);
@@ -107,7 +107,7 @@ test('findDataDir：存在的目录命中（不要求 Local State——桌面 ap
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-fd-'));
   const dd = home + '/Application Support/DemoApp';
   fs.mkdirSync(dd, { recursive: true }); // 空目录也算（卸载残留也是「装过」的证据）
-  const KEY = process.platform;
+  const KEY = process.platform === 'win32' ? 'win' : process.platform; // platformKey 映射（win32→win）
   assert.equal(findDataDir({ data_dir: { [KEY]: [dd] } }, { home }), dd);
   assert.equal(findDataDir({ data_dir: { [KEY]: '~/Application Support/DemoApp' } }, { home }), dd); // ~ 展开
   assert.equal(findDataDir({ data_dir: { [KEY]: ['/no/such/dir'] } }, { home }), null);
