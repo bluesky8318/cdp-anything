@@ -1,6 +1,7 @@
 // webaccess.mjs — 浏览器后端适配层：把 cdpa 的动词翻译成 web-access proxy 的 HTTP 调用
 // 全仓库只有这个文件知道 web-access 的 HTTP API——它改了 API 只改这里（docs/adr/0001 第五节）
-// 依赖性质：web-access 是强依赖（另一个 skill 自带的本机 proxy，不是 npm 包）——未安装时 cdpa.mjs 入口与 check-deps 会先拦下并提示安装。Electron 路径（direct 后端）完全不经过这里。
+// 依赖性质：这里的 HTTP API 以 web-access 的为准（另一个 skill 自带的本机 proxy，不是 npm 包）；提供这个 proxy 的可以是 web-access，也可以是内置同款 API 的
+//   pp-ai-cli（provider，见 browser.mjs / docs/adr/0005）。只有浏览器后端经过这里；Electron 路径（direct 后端）完全不经过。
 // proxy 不在 / 未连接时一律抛错，由调用方补「下一步」——不静默降级，也不回退成直连（直连会对浏览器逐命令弹授权窗）
 // 默认是 web-access proxy 的默认监听地址；它换了端口（第二个实例）用 CDPA_WEB_ACCESS_PROXY 指过去，单测也靠它与本机真 proxy 隔离
 export const DEFAULT_PROXY = (process.env.CDPA_WEB_ACCESS_PROXY || 'http://127.0.0.1:3456').replace(/\/+$/, '');

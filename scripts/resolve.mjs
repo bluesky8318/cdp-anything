@@ -1,12 +1,13 @@
 // resolve.mjs — 名称路由：app 名 → 现在可用的连接目标。agent 与 skill 只写名字，不碰端口（docs/adr/0001 第八节）
 // direct（桌面 app）：注册端口 → 不在线时按 pattern 的 data_dir 读 DevToolsActivePort 再探一次 → 仍不在线则报错并给下一步
-// web-access（浏览器）：只认 /health 的 connected === true；proxy 不在或未连接都报错并给出下一步
+// web-access（浏览器）：只认 /health 的 connected === true；proxy 不在或未连接都报错并给出下一步——拉起命令按本机的 provider 给，
+//   一个 provider 都没有（web-access / pp-ai-cli 都不在）→ 带 code 的缺依赖错误（cdpa.mjs 入口 exit 2）
 // 本模块只读：不写注册表、不写会话、不申请授权
 import { loadPattern } from './pattern.mjs';
 import { allEntries, findUnsupported, installSignal, unsupportedApps } from './registry.mjs';
 import { probeVersion } from './cdp.mjs';
 import { classifyHealth, DEFAULT_PROXY, getHealth } from './webaccess.mjs';
-import { CDPA_WEB_ACCESS_DIRS, findWebAccessDir, readActivePort, resolveDataDir } from './browser.mjs';
+import { bootstrapCommand, findPpAiCli, findWebAccessDir, noBackendError, pickProvider, readActivePort, resolveDataDir } from './browser.mjs';
 
 export function backendOf(entry) {
   return entry?.backend === 'web-access' ? 'web-access' : 'direct';
@@ -17,6 +18,7 @@ export const ADR_PATH = 'docs/adr/0001-routing-proxy-vs-direct.md';
 export async function resolveApp(name, {
   entries = allEntries(), pattern = loadPattern(name), probe = probeVersion, health = getHealth,
   waDir = findWebAccessDir(),
+  ppCli = findPpAiCli(),
   unsupported = unsupportedApps(),
 } = {}) {
   if (!name) throw new Error('resolveApp 需要应用名。');
@@ -30,23 +32,24 @@ export async function resolveApp(name, {
         'cdpa 只走 CDP，不换系统无障碍树等旁路通道——如实告诉用户；需要的话另找它官方的 API / CLI。',
       );
     }
-    throw new Error(`「${name}」未注册——cdpa.mjs apps 查看已注册软件；桌面 app：cdpa.mjs discover ${name} → 验证 → cdpa.mjs register ${name}；浏览器：cdpa.mjs register chrome（需要 web-access）。`);
+    throw new Error(`「${name}」未注册——cdpa.mjs apps 查看已注册软件；桌面 app：cdpa.mjs discover ${name} → 验证 → cdpa.mjs register ${name}；浏览器：cdpa.mjs register chrome（需要浏览器 CDP proxy：web-access 或 pp-ai-cli）。`);
   }
   const meta = pattern?.meta ?? {};
   const backend = backendOf(entry) === 'web-access' || meta.backend === 'web-access' ? 'web-access' : 'direct';
-  if (backend === 'web-access') return resolveWebAccess(name, entry, { proxy: entry.proxy ?? meta.proxy ?? DEFAULT_PROXY, health, waDir });
+  if (backend === 'web-access') return resolveWebAccess(name, entry, { proxy: entry.proxy ?? meta.proxy ?? DEFAULT_PROXY, health, waDir, ppCli });
   return resolveDirect(name, entry, meta, { probe });
 }
 
-async function resolveWebAccess(name, entry, { proxy, health, waDir }) {
+async function resolveWebAccess(name, entry, { proxy, health, waDir, ppCli }) {
   let h;
   try {
     h = await health({ proxy });
   } catch (e) {
-    throw new Error(
-      `${e.message}\n「${name}」是浏览器型（backend: web-access）——这一路依赖 web-access（强依赖），见 ${ADR_PATH}。\n` +
-      `下一步：${waDir ? `node ${waDir}/scripts/check-deps.mjs` : `安装 web-access skill 后运行其 scripts/check-deps.mjs（已查 ${CDPA_WEB_ACCESS_DIRS}）`}；或改用桌面 app。`,
-    );
+    const head = `${e.message}\n「${name}」是浏览器型（backend: web-access）——这一路依赖本机 CDP proxy，见 ${ADR_PATH}。\n`;
+    // 一个 provider 都没有：缺依赖（code → 入口 exit 2 + 安装指引），而不是普通的「离线」
+    const { provider } = pickProvider({ ppCli, waDir });
+    if (!provider) throw noBackendError(head);
+    throw new Error(`${head}下一步：运行 ${bootstrapCommand(provider, { ppCli, waDir })}（拉起 proxy 并申请授权），或改用桌面 app。`);
   }
   const c = classifyHealth(h);
   if (!c.usable) {

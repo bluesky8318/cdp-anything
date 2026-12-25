@@ -16,7 +16,7 @@ const CLI = fileURLToPath(new URL('../../scripts/cdpa.mjs', import.meta.url));
 const PAGE = { id: 'A', type: 'page', title: 'Fake Page', url: 'http://fake.local/' };
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='; // 1×1 PNG
 
-// 与真实机器隔离：假的 web-access 目录满足强依赖检查（本用例不走 web-access 后端），配置目录指到临时位置
+// 与真实机器隔离：假的 web-access 目录（本用例不走浏览器后端，不需要 proxy），配置目录指到临时位置
 function home(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-wake-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

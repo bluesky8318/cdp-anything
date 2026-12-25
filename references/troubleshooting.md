@@ -2,7 +2,8 @@
 
 | 症状 | 可能原因 | 处置 |
 |---|---|---|
-| 所有命令 exit 2，输出「未检测到 web-access」 | web-access skill 未安装（强依赖） | 把输出里的安装指引原样告诉用户：`npx skills add eze-is/web-access`；装在别处则设 `CDPA_WEB_ACCESS_DIR` 指向那个目录。不要自己装、不要绕过 |
+| 浏览器型的命令（`use chrome`、`--app chrome` 等）exit 2，输出「未检测到浏览器 CDP proxy（web-access 或 pp-ai-cli）」 | 本机一个 provider 都没有，且 proxy 没在跑。桌面 app 的命令不受影响 | 把输出里的安装指引原样告诉用户：任装 web-access（`npx skills add eze-is/web-access -g`；装在别处则设 `CDPA_WEB_ACCESS_DIR`）或 pp-ai-cli（放进 PATH / `~/.bun/bin`，或设 `CDPA_PP_AI_CLI`）。不要自己装、不要绕过 |
+| 浏览器型的命令 exit 1，输出「…这一路依赖本机 CDP proxy…下一步：运行 `node <web-access 目录>/scripts/check-deps.mjs`」或「…`pp-ai-cli web ensure`」 | proxy 没在跑，但本机有 provider | 按输出里的「下一步」拉起 proxy（web-access 的前置检查会弹一次浏览器授权窗，先告知用户）；`cdpa.mjs register chrome` 与 `apps` 的提示也会指到同一条命令 |
 | `/json/version` 连不上（launch 后超时） | app 过滤了调试参数 / fuses 禁用 | 该 app **不支持 CDP**：按 DISCOVER.md 阶段 2 读它的主进程代码，确认没有可用条件（管道 / 环境变量）后登记到 `patterns/registry.json` 的 `unsupported` 并写进 README；不换通道硬绕（ADR-0003） |
 | launch 后秒退、端口永远不通 | 单实例锁：第二实例把参数移交既有实例后退出 | 完全退出全部实例（含托盘/后台）再 launch；pattern 里记录该 app 的锁行为 |
 | attach 报 `/json/list` 403 | Chromium 对 Host 头校验 | 用 `127.0.0.1` 而非 `localhost` 或域名（cdpa 已内置 127.0.0.1，检查代理软件是否改写了请求） |

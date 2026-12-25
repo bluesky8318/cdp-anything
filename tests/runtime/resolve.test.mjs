@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { backendOf, resolveApp } from '../../scripts/resolve.mjs';
-import { platformKey } from '../../scripts/browser.mjs';
+import { NO_BROWSER_BACKEND, platformKey } from '../../scripts/browser.mjs';
 
 const ok = { Browser: 'Chrome/159.0.0.0' };
 const down = async () => { throw new Error('ECONNREFUSED'); };
@@ -16,7 +16,7 @@ test('backendOf：没写 backend 就是 direct', () => {
 });
 
 test('resolveApp：未注册 → 报错并给出两条注册路径', async () => {
-  await assert.rejects(() => resolveApp('nope', { entries: [] }), /「nope」未注册[\s\S]*cdpa\.mjs register nope[\s\S]*浏览器：cdpa\.mjs register chrome（需要 web-access）/);
+  await assert.rejects(() => resolveApp('nope', { entries: [] }), /「nope」未注册[\s\S]*cdpa\.mjs register nope[\s\S]*浏览器：cdpa\.mjs register chrome（需要浏览器 CDP proxy：web-access 或 pp-ai-cli）/);
 });
 
 test('resolveApp（direct）：注册端口在线 → 直接返回端口与内核版本', async () => {
@@ -71,10 +71,24 @@ test('resolveApp（web-access）：已连接 → 返回 proxy 与浏览器显示
   assert.deepEqual(r, { app: 'chrome', backend: 'web-access', proxy: 'http://127.0.0.1:3456', browser: 'Chrome', source: 'user' });
 });
 
-test('resolveApp（web-access）：proxy 未运行 → 报错写明「强依赖」与下一步', async () => {
+test('resolveApp（web-access）：proxy 未运行、本机有 web-access → 报错写明依赖本机 CDP proxy，下一步是它的 check-deps（exit 1 的普通失败）', async () => {
   await assert.rejects(
-    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: '/wa' }),
-    /这一路依赖 web-access（强依赖）[\s\S]*下一步：node \/wa\/scripts\/check-deps\.mjs/,
+    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: '/wa', ppCli: null }),
+    (e) => e.code === undefined && /这一路依赖本机 CDP proxy[\s\S]*下一步：运行 node \/wa\/scripts\/check-deps\.mjs/.test(e.message),
+  );
+});
+
+test('resolveApp（web-access）：proxy 未运行、本机有 pp-ai-cli → 下一步指向 pp-ai-cli web ensure', async () => {
+  await assert.rejects(
+    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: null, ppCli: '/bin/pp-ai-cli' }),
+    /下一步：运行 pp-ai-cli web ensure（\/bin\/pp-ai-cli）/,
+  );
+});
+
+test('resolveApp（web-access）：proxy 未运行、一个 provider 都没有 → 缺依赖错误（code → cdpa 入口 exit 2）并附安装指引', async () => {
+  await assert.rejects(
+    () => resolveApp('chrome', { entries: [{ name: 'chrome', backend: 'web-access', source: 'user' }], pattern: null, health: down, waDir: null, ppCli: null }),
+    (e) => e.code === NO_BROWSER_BACKEND && /ECONNREFUSED[\s\S]*这一路依赖本机 CDP proxy[\s\S]*未检测到浏览器 CDP proxy[\s\S]*npx skills add eze-is\/web-access -g/.test(e.message),
   );
 });
 

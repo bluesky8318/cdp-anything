@@ -22,7 +22,7 @@
 ## 贡献 runtime / skill / 文档
 
 - 所有改动（**维护者自己也不例外**）都经 PR 合入 `develop`：从 develop 建分支 → 改 → 跑测试 → `gh pr create --base develop`（仓库默认分支是 main，漏写 `--base` 会落到 main，被 `release-guard` 拒绝）→ CI 通过后由维护者批准并 squash 合并。`main` 只收发版 PR：来源必须是 `develop` / `release/*` / `hotfix/*`，并由 CI 的 `release-guard` 核对前置条件；`main` 与 `develop` 都由规则集保护，直接 push 会被拒绝——这是有意的：`main` 上的每个提交都是一个发版，开源用户随时拿到的 `main` 都是过了 CI、经维护者验收的。**CI 绿不等于可以合并**：合并要等维护者针对这个 PR 批准。完整规则见 [ADR-0004](docs/adr/0004-release-process-main-develop.md)
-- 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` 全绿；涉及真实 app 的验证连真机，缺失即失败；web-access 是强依赖，涉及它的行为改动要有测试
+- 零运行时依赖（Node 22+ 标准库 only，仓库没有 package.json）；`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` 全绿；涉及真实 app 的验证连真机，缺失即失败；浏览器后端的 HTTP API 以 web-access 的为准，provider（web-access / pp-ai-cli）的发现与拉起只在 `scripts/browser.mjs`，涉及它们的行为改动要有测试
 - CI 跑在 ubuntu / macos / windows + Node 22 上，真机验证却大多在 macOS 上做——涉及平台的用例要把平台显式传进去，别默认宿主。想在 macOS 上先复现 CI 那边的平台差异，用预载脚本把 `process.platform` 伪装成 linux 再跑一遍：`echo "Object.defineProperty(process, 'platform', { value: 'linux' });" > /tmp/spoof-linux.cjs && node --require /tmp/spoof-linux.cjs --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'`
 - 提交信息：英文 conventional commits；发版与回合的步骤见下文与 [ADR-0004](docs/adr/0004-release-process-main-develop.md)，每一版记在 `CHANGELOG.md`
 

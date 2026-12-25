@@ -66,7 +66,7 @@ expect: true
 ```
 ````
 
-浏览器型没有端口、没有 `binary`：端口由浏览器每次启动时写进 `<data_dir>/DevToolsActivePort`，连接由 web-access proxy 持有，cdpa 永不直连（选型与依赖边界见 [ADR-0001](adr/0001-routing-proxy-vs-direct.md)）。doctor 的检查点在 `about:blank` 临时 tab 上执行（不碰用户的 tab），所以只写与站点无关的断言。
+浏览器型没有端口、没有 `binary`：端口由浏览器每次启动时写进 `<data_dir>/DevToolsActivePort`，连接由本机的浏览器 CDP proxy 持有（provider：web-access skill 或 pp-ai-cli，见 [ADR-0005](adr/0005-browser-backend-provider.md)），cdpa 永不直连（选型与依赖边界见 [ADR-0001](adr/0001-routing-proxy-vs-direct.md)）。doctor 的检查点在 `about:blank` 临时 tab 上执行（不碰用户的 tab），所以只写与站点无关的断言。
 
 ### 字段说明
 
@@ -76,10 +76,10 @@ expect: true
 | `binary` | 桌面 app 必填（浏览器型不填） | 平台 → 候选路径数组的映射。这里写的是**惯例候选**（声明式，非本机实测）；launch 需要真实可执行文件，装在非默认位置时用 `cdpa.mjs register <app> --binary <路径>` 把实测路径录入注册表（实测优先于惯例候选）。路径可写 `~` 与 `%LOCALAPPDATA%` / `%APPDATA%` / `%PROGRAMFILES%` 等 `%VAR%` 占位（大小写不敏感；未定义的变量保留原样 → 不命中），不写个人路径；平台键下两种写法都认：内联数组 `win: [a, b]` 与列表项 `win:` + `  - a` |
 | `port` | 桌面 app 必填（浏览器型不填） | 注册表里的固定端口，9300-9399 段。例外：app 主进程自己写死了调试口（如 `appendSwitch('remote-debugging-port', …)`），按实际端口登记并在 registry.json 标 `external: true`、pattern 标 `attach_only: true` |
 | `attach_only` | 浏览器型必为 true | true 则 cdpa.mjs launch 直接拒绝 |
-| `backend` | 浏览器型必填 | `web-access`：连接由本机 web-access proxy 持有，cdpa 永不直连浏览器；缺省即 `direct`（桌面 app） |
+| `backend` | 浏览器型必填 | `web-access`：走本机浏览器 CDP proxy 的 HTTP API（以 web-access 的为准；proxy 由哪个 provider 提供由本机决定，字段值不变），cdpa 永不直连浏览器；缺省即 `direct`（桌面 app） |
 | `data_dir` | 浏览器型必填；桌面型可选 | 浏览器型：各平台用户数据目录（含 `Local State` 的那一层，即浏览器身份）。桌面型：数据目录候选，存在即推断「装过 / 用过」（卸载可能残留；桌面 app 的数据目录多数不含 `Local State`，推断不要求它）；launch 不认它——只找到数据目录时会拒绝并指引 `--binary`。统一写 `~` / `%LOCALAPPDATA%` / `%APPDATA%` 等 `%VAR%` 占位（大小写不敏感），不写个人路径 |
 | `inspect_url` | 浏览器型必填 | 开启远程调试的设置页（Chrome `chrome://inspect/#remote-debugging`，Edge `edge://inspect/#remote-debugging`） |
-| `proxy` | 浏览器型可选 | 覆盖 web-access proxy 地址，缺省 `http://127.0.0.1:3456` |
+| `proxy` | 浏览器型可选 | 覆盖浏览器 CDP proxy 地址，缺省 `http://127.0.0.1:3456` |
 | `verified_app_version` | ✅ | doctor 全绿时的 app 版本 |
 | `updated` | ✅ | 最后验证日期 |
 | `targets_topology` | app 型必填 | 主窗口识别方式 + 其他 target 说明 |

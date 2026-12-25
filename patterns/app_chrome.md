@@ -17,10 +17,10 @@ targets_topology: |
 
 ## 平台特征
 
-- UI 技术形态：标准 DOM，每个 tab 一棵文档树。连接由本机 web-access proxy 持有（默认 `http://127.0.0.1:3456`），cdpa.mjs 不直连浏览器。
+- UI 技术形态：标准 DOM，每个 tab 一棵文档树。连接由本机的浏览器 CDP proxy 持有（默认 `http://127.0.0.1:3456`；下文的验证都是在 provider = web-access skill 的机器上做的），cdpa.mjs 不直连浏览器。
 - 启动方式：只能 attach，永不 launch。Chrome 136 起 `--remote-debugging-port` 对默认数据目录无效；Chrome 144 起在浏览器里打开 `chrome://inspect/#remote-debugging`，勾选「Allow remote debugging for this browser instance」。
 - 授权：按「连接」弹窗，每条新的浏览器级 WebSocket 弹一次；proxy 持有的那条长连接授权一次后，所有命令复用。`cdpa.mjs register chrome` 触发的就是这唯一一次弹窗。
-- 调试端口：每次启动都可能变，写在 `<data_dir>/DevToolsActivePort` 第 1 行。该模式下不提供 `/json/version`、`/json/list`，所以按端口 `attach` 对它无效，只能按名字走 web-access 后端。
+- 调试端口：每次启动都可能变，写在 `<data_dir>/DevToolsActivePort` 第 1 行。该模式下不提供 `/json/version`、`/json/list`，所以按端口 `attach` 对它无效，只能按名字走浏览器后端（`backend: web-access`）。
 - userData 目录：即 `data_dir`（浏览器身份 = 这个目录，web-access 以它 pin 连接）。
 
 真机验证记录：2026-12-23，macOS，Chrome 159.0.8154.113 —— `cdpa.mjs register chrome` → proxy「reconnecting... [复用已有实例]」→「ready (Chrome)」→ `/health` `connected: true`（chromePort 9222）→ doctor 在临时 about:blank tab 上 2/2 passed。
@@ -67,8 +67,8 @@ targets_topology: |
 - 发现：2026-12-23 @ Chrome 159.0.8154.113。
 
 ### 按键（不支持）
-- `key` 在浏览器后端直接报错 exit 1：「浏览器后端（web-access）不支持 key——web-access 的 HTTP API 不提供」。需要按键时走 web-access skill 自己的流程。
-- 发现：2026-12-23 @ Chrome 159.0.8154.113。
+- `key` 在浏览器后端直接报错 exit 1：「浏览器后端（web-access）不支持 key——浏览器后端的 HTTP API（以 web-access 的为准）不提供」。需要按键时走提供 proxy 的那个工具（web-access skill / pp-ai-cli）自己的流程。
+- 发现：2026-12-23 @ Chrome 159.0.8154.113；报错文案 2026-12-25 复核（同版本，provider = web-access skill）。
 
 ### 没有对应动词的事
 - 新开 / 关闭 tab：`cdpa.mjs` 目前没有开新 tab 的动词；`doctor` 内部会自开一个 about:blank 临时 tab 并在结束时关掉。agent 自己要空白工作区，走 web-access skill。

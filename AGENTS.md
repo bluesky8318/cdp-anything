@@ -4,11 +4,11 @@
 
 ## 项目一句话
 
-仓库根目录就是一个 skill：`scripts/`（命令入口与运行时）+ `SKILL.md`（指挥）+ `patterns/`（经验文件），让 agent 经 CDP 操作一切 Chromium 内核软件（Electron 桌面 app + 浏览器）。只面向 agent，没有 npm 包与全局命令；强依赖 web-access skill。
+仓库根目录就是一个 skill：`scripts/`（命令入口与运行时）+ `SKILL.md`（指挥）+ `patterns/`（经验文件），让 agent 经 CDP 操作一切 Chromium 内核软件（Electron 桌面 app + 浏览器）。只面向 agent，没有 npm 包与全局命令；浏览器型命令依赖本机的浏览器 CDP proxy（由 web-access skill 或 pp-ai-cli 提供，见 `docs/adr/0005-browser-backend-provider.md`）。
 
 ## 铁律（non-negotiable）
 
-1. **零运行时依赖**：runtime 只用 Node 22+ 标准库（原生 WebSocket / fetch / node:test / node:http）。不引入任何 npm 依赖，也没有 package.json——需要的能力自己写，写不动再讨论。**web-access 是强依赖**（另一个 skill，非 npm 包）：只允许 `scripts/webaccess.mjs` 一个文件知道它的 HTTP API，其它模块不得直接调用；未安装时所有命令（除 help / version）与 `scripts/check-deps.mjs` 一律 exit 2 并打印安装指引，不自动安装、不静默跳过。
+1. **零运行时依赖**：runtime 只用 Node 22+ 标准库（原生 WebSocket / fetch / node:test / node:http）。不引入任何 npm 依赖，也没有 package.json——需要的能力自己写，写不动再讨论。**浏览器后端依赖本机的浏览器 CDP proxy**（提供它的叫 provider：web-access skill，或内置同款 HTTP API 的 pp-ai-cli——本机装了哪个用哪个；都不是 npm 包）：只允许 `scripts/webaccess.mjs` 一个文件知道它的 HTTP API（以 web-access 的为准），其它模块不得直接调用；provider 的发现与拉起只在 `scripts/browser.mjs`。桌面 app（direct）的命令不经过它。本机一个 provider 都没有时，只有浏览器型的命令 exit 2 并打印安装指引（`scripts/check-deps.mjs` 不因此非 0，改为报告「未检测到」），不自动安装、不静默跳过。口径的来龙去脉见 `docs/adr/0005-browser-backend-provider.md`。
 2. **真实软件是硬依赖**：涉及真实 app 的验证必须连真机，缺失即失败（fail loudly），不做静默降级、不 mock 结果冒充验证。
 3. **不信 exit 0**：每个语义操作必须带可程序化判断的成功标准；doctor 输出 n/n passed。
 4. **pattern 只写验证过的事实**：没真机验证的内容不进 patterns/；每条语义操作带发现日期与 app 版本。
@@ -20,7 +20,7 @@
 
 ## 结构速览
 
-- `scripts/` —— runtime，刻意扁平：cdpa（入口）/ check-deps / cdp / lifecycle / registry / resolve / pattern / doctor / discover / validate / paths / webaccess / browser / keys / selectors / version / pipedaemon，一模块一文件；pipedaemon 是 `transport: pipe` 的桥接进程（spawn app、持有调试管道、在注册端口上模拟 DevTools 端点，自带 WebSocket 服务端）；webaccess 是唯一知道 web-access HTTP API 的文件；resolve 做名称路由（名字 → direct 端口 / web-access proxy）；paths 是配置目录（~/.cdp-anything）、version 是版本号的唯一出处
+- `scripts/` —— runtime，刻意扁平：cdpa（入口）/ check-deps / cdp / lifecycle / registry / resolve / pattern / doctor / discover / validate / paths / webaccess / browser / keys / selectors / version / pipedaemon，一模块一文件；pipedaemon 是 `transport: pipe` 的桥接进程（spawn app、持有调试管道、在注册端口上模拟 DevTools 端点，自带 WebSocket 服务端）；webaccess 是唯一知道浏览器 CDP proxy HTTP API（以 web-access 的为准）的文件；browser 管 provider（web-access / pp-ai-cli）的发现与拉起；resolve 做名称路由（名字 → direct 端口 / 浏览器 CDP proxy）；paths 是配置目录（~/.cdp-anything）、version 是版本号的唯一出处
 - `patterns/` —— 全扁平、文件名前缀分型：`app_<app>.md` / `site_<domain>.md`，前缀即型别单一真源；`registry.json` 登记 app、端口、verified 版本（CI 校验端口不重）；`unsupported` 登记实测打不开调试口、本项目不支持的软件（`cdpa.mjs apps` 列出，`use` 直接报不支持）
 - `SKILL.md` + `references/` —— agent 入口与按需加载的参考（cdp-ops / lifecycle / pattern-discipline / discover-checklist / troubleshooting）；仓库根目录就是 skill，不发 npm、没有全局命令；pattern 不复制进说明
 - `templates/pattern.template.md` —— 新 pattern 骨架
