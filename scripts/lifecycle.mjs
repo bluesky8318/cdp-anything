@@ -125,6 +125,33 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+// Apple quit 多轮尝试。一轮不成功不立刻升级信号：app 的退出流程是异步的，正在退出的 app 会取消新的 quit 事件
+//（osascript 立即报「用户已取消」-128），过几秒它要么自己退完、要么 quit 就成功了——2026-12-25 实测 MiniMax Design 4.0.24：
+// Browser.close 后调试口立刻关，进程却可能再卡几十秒；期间的 Apple quit 稳定 -128，之后自然恢复。所以失败后隔一拍再试；
+// quit 通道本身不可用（非 darwin / 读不到 bundle id）或卡在授权弹窗（timeout）则不重试。返回 { asked, remaining, quitNote }：
+// asked=是否成功发出过 quit，quitNote=最后一次失败的原因（进程退干净了就清掉，供 CLI 在失败分支提示）
+async function quitUntilGone(bundle, pidsFn, { gracefulQuit, isAlive, waitGoneMs = 8000, graceMs = 20000, pollFirst = false, attempts = 2 } = {}) {
+  let asked = false;
+  let quitNote = '';
+  const deadline = Date.now() + graceMs;
+  // pollFirst：调用方刚发过退出请求（如 Browser.close），先等一拍看是否已在退出流程里，免得把 quit 打进一个正在退出的 app
+  let remaining = pollFirst ? await waitPidsGone(pidsFn(), 1500, isAlive) : pidsFn();
+  for (let i = 0; remaining.length > 0 && i < attempts && (i === 0 || Date.now() < deadline); i++) { // 第一轮必试；graceMs 只约束重试窗口
+    const quit = gracefulQuit(bundle);
+    if (quit.ok) {
+      asked = true;
+      quitNote = '';
+      remaining = await waitPidsGone(pidsFn(), waitGoneMs, isAlive);
+    } else {
+      if (quit.reason) quitNote = quit.reason;
+      if (!quit.tried || quit.timeout) break; // 通道不可用 / 卡授权弹窗：重试无意义
+      remaining = await waitPidsGone(pidsFn(), 1500, isAlive); // 隔一拍再试：可能就在这拍里自己退完了
+    }
+  }
+  if (remaining.length === 0) quitNote = '';
+  return { asked, remaining, quitNote };
+}
+
 // 让实例退出：逐个 SIGTERM，最多等 timeoutMs。strict 时还有存活就抛错（列出 pid）；不升级 SIGKILL——
 // 强杀可能丢状态，交给用户决定。返回超时后仍存活的 pid
 export async function terminateInstances(name, pids, { timeoutMs = 8000, strict = true, isAlive = alive } = {}) {
@@ -192,7 +219,7 @@ export function appleQuit(bundle, { platform = process.platform, run = spawnSync
   const id = readBundleId(bundle, { run });
   if (!id) return { tried: false, ok: false, reason: '读不到 bundle id' };
   const r = run('osascript', ['-e', `tell application id "${id}" to quit`], { encoding: 'utf8', timeout: timeoutMs });
-  if (r?.error?.code === 'ETIMEDOUT') return { tried: true, ok: false, reason: `${Math.round(timeoutMs / 1000)} 秒内没有返回：可能卡在系统的「自动化」授权弹窗上（系统设置 → 隐私与安全性 → 自动化）` };
+  if (r?.error?.code === 'ETIMEDOUT') return { tried: true, ok: false, timeout: true, reason: `${Math.round(timeoutMs / 1000)} 秒内没有返回：可能卡在系统的「自动化」授权弹窗上（系统设置 → 隐私与安全性 → 自动化）` };
   if (r?.status === 0) return { tried: true, ok: true, reason: '' };
   return { tried: true, ok: false, reason: String(r?.stderr ?? '').trim().slice(0, 200) || `osascript 退出码 ${r?.status ?? '-'}` };
 }
@@ -322,6 +349,7 @@ export async function launch(pattern, {
   gracefulQuit = appleQuit,
   isAlive = alive,
   quitWaitMs = 8000,
+  quitGraceMs = 20000,
   versionOf = installedVersion,
 } = {}) {
   const name = pattern.name;
@@ -368,10 +396,9 @@ export async function launch(pattern, {
     if (!ok) throw new Error('用户取消 launch。');
   }
   if (running.length > 0) {
-    // 先请它自己正常退出（darwin：Apple Event quit，走 app 自己的退出流程，状态照常落盘）；退不掉的再发信号
-    const quit = gracefulQuit(bundleOf(binary));
-    const rest = quit.ok ? await waitPidsGone(running, quitWaitMs, isAlive) : running;
-    if (rest.length > 0) await terminate(name, rest);
+    // 先请它自己正常退出（darwin：Apple Event quit，走 app 自己的退出流程，状态照常落盘）；一轮不成就多试几轮，退不掉的再发信号
+    const q = await quitUntilGone(bundleOf(binary), () => running, { gracefulQuit, isAlive, waitGoneMs: quitWaitMs, graceMs: quitGraceMs, pollFirst: false });
+    if (q.remaining.length > 0) await terminate(name, q.remaining);
   }
 
   const transport = pattern.meta.transport === 'pipe' ? 'pipe' : null;
@@ -436,19 +463,27 @@ export async function requestCdpClose(port, { fetchFn = globalThis.fetch, WebSoc
   try {
     const ws = new WebSocketImpl(wsUrl);
     return await new Promise((resolve) => {
-      const timer = setTimeout(() => { try { ws.close(); } catch { /* 已关 */ } resolve(false); }, timeoutMs);
+      // 每条路径都要把连接关掉：app 不认 Browser.close 也不主动断开时（2026-12-25 实测 MiniMax Design 4.0.24 如此），
+      // 挂着的 WebSocket 句柄会让 CLI 在打印完结果后停不住进程，一直卡到对端自己超时（当时实测挂了 3 分钟）
+      let timer;
+      const finish = (value, closeDelayMs = 0) => {
+        if (timer) clearTimeout(timer);
+        const closer = setTimeout(() => { try { ws.close(); } catch { /* 已关 */ } }, closeDelayMs);
+        closer.unref?.(); // 只是善后，不许它拖住进程
+        resolve(value);
+      };
+      timer = setTimeout(() => finish(false), timeoutMs);
       ws.onopen = () => {
         try {
           ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
         } catch {
-          clearTimeout(timer);
-          resolve(false);
+          finish(false);
           return;
         }
-        clearTimeout(timer);
-        resolve(true); // 不等回应：Browser.close 正常情况下对端直接断开连接，没有回应。退没退由调用方盯进程
+        finish(true, 250); // 稍等 250ms 让消息刷出去再关（close 之前队列消息应先发出，但各实现不完全一致）。不等回应：
+        // Browser.close 正常情况下对端直接断开连接，没有回应。退没退由调用方盯进程
       };
-      ws.onerror = () => { clearTimeout(timer); resolve(false); };
+      ws.onerror = () => finish(false);
     });
   } catch {
     return false;
@@ -456,7 +491,7 @@ export async function requestCdpClose(port, { fetchFn = globalThis.fetch, WebSoc
 }
 
 // stop：结束带调试参数的实例并恢复正常启动（后台还原，不抢前台）；attach 会话只清记录（零侵入）
-export async function stop(session, { env = process.env, platform = process.platform, spawnFn = spawn, instances = findRunningInstances, terminate = terminateInstances, cdpClose = requestCdpClose, gracefulQuit = appleQuit, isAlive = alive, closeWaitMs = 8000, relaunchWaitMs = 10000 } = {}) {
+export async function stop(session, { env = process.env, platform = process.platform, spawnFn = spawn, instances = findRunningInstances, terminate = terminateInstances, cdpClose = requestCdpClose, gracefulQuit = appleQuit, isAlive = alive, closeWaitMs = 8000, quitGraceMs = 20000, relaunchWaitMs = 10000 } = {}) {
   if (session.mode !== 'launch' || !session.pid) {
     clearSession();
     return { stopped: false, relaunched: false, note: 'attach 会话零侵入，已清会话记录（目标进程未动）' };
@@ -467,14 +502,14 @@ export async function stop(session, { env = process.env, platform = process.plat
   const askedCdp = session.port ? await cdpClose(session.port) : false;
   let remaining = [];
   let asked = askedCdp;
+  let quitNote = ''; // Apple Event 想用没用成的原因——CLI 会把它带进失败提示，帮用户分清是没授权还是 app 不认
   if (askedCdp) remaining = await waitPidsGone(known(), closeWaitMs, isAlive);
-  // ② CDP 请不成或没退干净 → darwin 上退而求其次：Apple Event quit
+  // ② CDP 请不成或没退干净 → darwin 上退而求其次：Apple Event quit（多轮尝试，等它退出流程走完）
   if (!askedCdp || remaining.length > 0) {
-    const quit = gracefulQuit(session.binary ? bundleOf(session.binary) : null);
-    if (quit.ok) {
-      asked = true;
-      remaining = await waitPidsGone(known(), closeWaitMs, isAlive);
-    }
+    const q = await quitUntilGone(session.binary ? bundleOf(session.binary) : null, known, { gracefulQuit, isAlive, waitGoneMs: closeWaitMs, graceMs: quitGraceMs, pollFirst: askedCdp });
+    if (q.asked) asked = true;
+    quitNote = q.quitNote;
+    remaining = q.remaining;
   }
   // ③ 都没请成或没退干净 → SIGTERM。宽松：退不掉也不强杀，照样清会话，并把残留 pid 报给调用方
   if (!asked || remaining.length > 0) {
@@ -499,7 +534,7 @@ export async function stop(session, { env = process.env, platform = process.plat
     relaunchDetected = await waitInstanceUp(() => instances(binary, { platform }), relaunchWaitMs);
   }
   clearSession();
-  return { stopped: remaining.length === 0, relaunched, relaunchDetected, remaining };
+  return { stopped: remaining.length === 0, relaunched, relaunchDetected, remaining, quitNote };
 }
 
 async function defaultConfirm(prompt) {

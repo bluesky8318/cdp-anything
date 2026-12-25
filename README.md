@@ -63,6 +63,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | WorkBuddy AI（国际版） | `workbuddy-ai` | 派发任务、等完成、读回复、运行中停止、切换会话 | 5.12.5 | agent 类，发送消耗额度 |
 | WorkBuddy（国内版） | `workbuddy` | 同上（在 5.14.0 开发态上验证过） | 5.14.0 | **5.14.0 起厂商剥离了命令行调试开关**，只在 `NODE_ENV=development` 下保留——pattern 用 `launch_env` 打开调试口；调试实例是另一套登录态，第一次 launch 后要在里面登录一次（之后不用）。见 pattern |
 | Figma | `figma` | 读首页状态、首页搜索、打开文件并截图、关标签（全部只读） | 126.13.7 | 只认 `--remote-debugging-pipe`（`transport: pipe`，只能 launch）；窗口被挡住时要先 `wake`；不收录任何写入操作 |
+| MiniMax Design | `minimax-design` | 读画布节点清单、读回复与生成状态、输入并发送创作指令、等生成完成、选中节点（画布内容为用户创作数据，只做指派的任务） | 4.0.24 | 图片生成约 2 分钟且消耗配额；「整理」/删节点/切项目不收录；stop 后进程退出偶尔拖几分钟，见 pattern |
 | Chrome | `chrome` | 经 web-access 操作指定 tab | — | 浏览器型，注册时弹一次授权窗 |
 
 其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern。**本项目只走 CDP**：打不开调试口的软件就是不支持，不换系统无障碍树等旁路通道（[ADR-0003](docs/adr/0003-cdp-only-and-launch-env.md)）。

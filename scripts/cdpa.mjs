@@ -352,6 +352,7 @@ async function main() {
       if (r.note) { console.log(`✓ ${r.note}`); return; }
       // launch 实例没退干净：调试口还开着，不能只说「会话已清」
       console.error(`✗ 调试实例没有完全退出（pid: ${(r.remaining ?? []).join(', ')}）——端口 ${s.port ?? '?'} 上的调试口还开着，本机任意进程都能控制它。`
+        + (r.quitNote ? `（Apple Event 退出没有成功：${r.quitNote}）` : '')
         + '请手动完全退出这个 app（⌘Q，或菜单栏 / 托盘里的退出）。会话记录已清。');
       process.exitCode = 1;
       return;
