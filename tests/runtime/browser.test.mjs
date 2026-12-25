@@ -36,11 +36,16 @@ test('detectRemoteDebugging：端口文件存在且端口在监听才算开启',
 });
 
 test('findWebAccessDir：CDPA_WEB_ACCESS_DIR 优先；找不到返回 null（不猜）', () => {
-  const wa = path.resolve('/wa'); // Windows 上 /wa 解析为当前盘根，与被测实现同走 path.resolve
+  // 实现探测用原始拼接路径、返回值走 path.resolve——Windows 上 /wa 会被 resolve 成当前盘根，两种形态都要认
+  const probeFor = (base) => {
+    const raw = path.join(base, 'scripts', 'check-deps.mjs');
+    const res = path.join(path.resolve(base), 'scripts', 'check-deps.mjs');
+    return (p) => p === raw || p === res;
+  };
+  const wa = path.resolve('/wa');
   const cand = path.resolve(path.join('/home/t', '.agents', 'skills', 'web-access'));
-  const exists = (p) => p === path.join(wa, 'scripts', 'check-deps.mjs') || p === path.join(cand, 'scripts', 'check-deps.mjs');
-  assert.equal(findWebAccessDir({ env: { CDPA_WEB_ACCESS_DIR: '/wa' }, home: '/home/t', exists }), wa);
-  assert.equal(findWebAccessDir({ env: {}, home: '/home/t', exists }), cand);
+  assert.equal(findWebAccessDir({ env: { CDPA_WEB_ACCESS_DIR: '/wa' }, home: '/home/t', exists: probeFor('/wa') }), wa);
+  assert.equal(findWebAccessDir({ env: {}, home: '/home/t', exists: probeFor('/home/t/.agents/skills/web-access') }), cand);
   assert.equal(findWebAccessDir({ env: {}, home: '/home/t', exists: () => false }), null);
   assert.match(CDPA_WEB_ACCESS_DIRS, /CDPA_WEB_ACCESS_DIR/);
 });

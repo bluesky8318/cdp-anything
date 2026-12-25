@@ -200,7 +200,8 @@ export async function terminateInstances(name, pids, { timeoutMs = 8000, strict 
 
 // 可执行文件所在的 .app 包路径；不在 .app 里返回 null（从后往前找，嵌套 bundle 也对）
 function bundleOf(binary) {
-  const i = binary.lastIndexOf('.app/');
+  const posix = binary.split(path.sep).join('/'); // Windows 路径也按 .app/ 段找（索引一一对应，回切原串）
+  const i = posix.lastIndexOf('.app/');
   return i > 0 ? binary.slice(0, i + 4) : null;
 }
 

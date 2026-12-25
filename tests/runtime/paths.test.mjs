@@ -27,9 +27,10 @@ test('未设置 CDPA_HOME 时，配置目录是 ~/.cdp-anything，派生路径�
 });
 
 test('CDPA_HOME 整体覆盖配置目录（空串视为未设置）', () => {
+  const homeX = path.resolve('/tmp/cdpa-home-x'); // 实现对 CDPA_HOME 走 path.resolve，期望值同构
   const p = load({ CDPA_HOME: '/tmp/cdpa-home-x' });
-  assert.equal(p.CONFIG_DIR, '/tmp/cdpa-home-x');
-  assert.equal(p.SESSION_FILE, path.join('/tmp/cdpa-home-x', 'session.json'));
-  assert.equal(p.PATTERNS_DIR, path.join('/tmp/cdpa-home-x', 'patterns'));
+  assert.equal(p.CONFIG_DIR, homeX);
+  assert.equal(p.SESSION_FILE, path.join(homeX, 'session.json'));
+  assert.equal(p.PATTERNS_DIR, path.join(homeX, 'patterns'));
   assert.equal(load({ CDPA_HOME: '' }).CONFIG_DIR, path.join(os.homedir(), '.cdp-anything'));
 });

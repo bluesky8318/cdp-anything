@@ -23,13 +23,14 @@ test.after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 const BUNDLE = path.join(HOME, 'Demo.app');
 const BIN_MAC = path.join(BUNDLE, 'Contents', 'MacOS', 'Demo');
 const BIN_LINUX = path.join(BUNDLE, 'Contents', 'MacOS', 'demo');
-for (const f of [BIN_MAC, BIN_LINUX]) {
+const BIN_WIN = path.join(HOME, 'Demo', 'demo.exe'); // windows 布局不同，给一个存在的候选即可
+for (const f of [BIN_MAC, BIN_LINUX, BIN_WIN]) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, '#!/bin/sh\n');
 }
-const BIN = process.platform === 'darwin' ? BIN_MAC : BIN_LINUX;
+const BIN = process.platform === 'darwin' ? BIN_MAC : process.platform === 'win32' ? BIN_WIN : BIN_LINUX;
 const MAIN = { type: 'page', title: 'Demo', url: 'file:///x/renderer/index.html' };
-const makePattern = (port, extra = {}) => ({ name: 'demo', source: 'test', meta: { app: 'demo', port, default_target: 'Demo', binary: { darwin: [BIN_MAC], linux: [BIN_LINUX] }, ...extra } });
+const makePattern = (port, extra = {}) => ({ name: 'demo', source: 'test', meta: { app: 'demo', port, default_target: 'Demo', binary: { darwin: [BIN_MAC], linux: [BIN_LINUX], win: [BIN_WIN] }, ...extra } });
 const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, unref() {} });
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
@@ -306,7 +307,7 @@ test('appendJournal / readJournal：JSONL 只追加不覆盖，坏行不炸（�
 
 // ---------- darwin：先请 app 自己正常退出（Apple Event quit），退不掉再发信号 ----------
 
-const plistArgs = (bundle) => ['plutil', '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', `${bundle}/Contents/Info.plist`];
+const plistArgs = (bundle) => ['plutil', '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(bundle, 'Contents', 'Info.plist')]; // 与实现同构（Windows 上 path.join 会换成反斜杠）
 const idThen = (appResult) => (cmd) => (cmd === 'plutil' ? { status: 0, stdout: 'com.example.x\n' } : appResult);
 
 test('appleQuit：非 darwin / 读不到 bundle id → tried: false；读到了就对那个 bundle id 发一条 quit，不多发', () => {
