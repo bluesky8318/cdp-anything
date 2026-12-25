@@ -46,6 +46,8 @@ const either = (base, ...rest) => {
   return (p) => p === raw || p === res;
 };
 const union = (...fns) => (p) => fns.some((f) => f(p));
+// 环境变量原样传入（实现先 exists(原值)）：Windows 上 path.resolve 会换成另一种形态，两种都算存在
+const file = (p) => (q) => q === p || q === path.resolve(p);
 
 test('defaultHome：Windows 看 USERPROFILE，其余看 HOME，都没设才退回 os.homedir()', () => {
   assert.equal(defaultHome({ USERPROFILE: 'C:\\u', HOME: '/h' }), 'C:\\u');
@@ -63,7 +65,7 @@ test('findWebAccessDir：CDPA_WEB_ACCESS_DIR 优先；找不到返回 null（不
 });
 
 test('findPpAiCli：CDPA_PP_AI_CLI（可执行文件，或含它的目录）> PATH > ~/.bun/bin；找不到返回 null（不猜）', () => {
-  const hit = union(either('/opt/pp-ai-cli'), either('/bin', 'pp-ai-cli'), either('/cli-dir', 'pp-ai-cli'), either('/home/t/.bun/bin', 'pp-ai-cli'));
+  const hit = union(file('/opt/pp-ai-cli'), either('/bin', 'pp-ai-cli'), either('/cli-dir', 'pp-ai-cli'), either('/home/t/.bun/bin', 'pp-ai-cli'));
   assert.equal(findPpAiCli({ env: { CDPA_PP_AI_CLI: '/opt/pp-ai-cli' }, exists: hit }), path.resolve('/opt/pp-ai-cli'));
   assert.equal(findPpAiCli({ env: { CDPA_PP_AI_CLI: '/cli-dir' }, exists: hit }), path.resolve('/cli-dir/pp-ai-cli'));
   assert.equal(findPpAiCli({ env: { PATH: ['/x', '/bin'].join(path.delimiter) }, home: '/home/t', exists: hit }), path.resolve('/bin/pp-ai-cli'));
@@ -84,7 +86,7 @@ test('pickProvider：按 PROVIDER_ORDER 挑（pp-ai-cli 在就先用它）；都
 });
 
 test('browserBackend：本机有什么就报什么（选中的 provider + 两个路径，找不到的为 null）', () => {
-  const exists = union(either('/opt/pp-ai-cli'), either('/wa', 'scripts', 'check-deps.mjs'));
+  const exists = union(file('/opt/pp-ai-cli'), either('/wa', 'scripts', 'check-deps.mjs'));
   assert.deepEqual(browserBackend({ env: { CDPA_PP_AI_CLI: '/opt/pp-ai-cli', CDPA_WEB_ACCESS_DIR: '/wa' }, exists }), { provider: 'pp-ai-cli', ppCli: path.resolve('/opt/pp-ai-cli'), waDir: path.resolve('/wa') });
   assert.deepEqual(browserBackend({ env: { CDPA_WEB_ACCESS_DIR: '/wa' }, exists }), { provider: 'web-access', ppCli: null, waDir: path.resolve('/wa') });
   assert.deepEqual(browserBackend({ env: { CDPA_PP_AI_CLI: '/opt/pp-ai-cli' }, exists }), { provider: 'pp-ai-cli', ppCli: path.resolve('/opt/pp-ai-cli'), waDir: null });
