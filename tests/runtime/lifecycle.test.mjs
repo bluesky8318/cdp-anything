@@ -23,7 +23,7 @@ test.after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 const BUNDLE = path.join(HOME, 'Demo.app');
 const BIN_MAC = path.join(BUNDLE, 'Contents', 'MacOS', 'Demo');
 const BIN_LINUX = path.join(BUNDLE, 'Contents', 'MacOS', 'demo');
-const BIN_WIN = path.join(HOME, 'Demo', 'demo.exe'); // windows 布局不同，给一个存在的候选即可
+const BIN_WIN = path.join(BUNDLE, 'Contents', 'MacOS', 'demo.exe'); // 也要在 .app 里：注入 darwin 平台的用例要走 open 路径（bundleOf 按 .app 段找）
 for (const f of [BIN_MAC, BIN_LINUX, BIN_WIN]) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, '#!/bin/sh\n');
