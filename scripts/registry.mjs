@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { BUILTIN_DIR, LOCAL_DIR, loadPattern, resolveBinary } from './pattern.mjs';
-import { REGISTRY_FILE } from './paths.mjs';
+import { BUILTIN_DIR, LOCAL_DIR, findBinary, findDataDir, loadPattern, resolveBinary } from './pattern.mjs';
+import { REGISTRY_FILE, expandHome } from './paths.mjs';
 import { classifyHealth, DEFAULT_PROXY, getHealth } from './webaccess.mjs';
 
 export const PORT_MIN = 9300;
@@ -97,12 +97,24 @@ export function isPortTaken(port, { timeoutMs = 400 } = {}) {
 // 注册 app（两种型别走两条路）
 //   桌面 app（direct）：前提是本地 pattern 已探索生成（文件级校验 + binary 可解析）；有 doctorFn 时全绿才放行
 //   浏览器（backend: web-access）：定位数据目录 → 远程调试已开 → 经 web-access 申请授权 → 临时 tab 上 doctor 全绿 → 写注册表
-export async function registerApp(name, { port = null, doctorFn = null } = {}) {
+export async function registerApp(name, { port = null, doctorFn = null, binaryPath = null } = {}) {
   port = port === null || port === undefined || port === '' ? null : Number(port);
   if (port !== null && !(Number.isInteger(port) && port >= 1 && port <= 65535)) throw new Error('--port 必须是 1-65535 的整数。');
+  // --binary：本机实测的可执行文件路径（安装位置非默认的软件，方案四的「确定装了」信号）。
+  // 立即核实「存在且是文件」——录进注册表的就是用来探存在性的，录一个不存在的路径等于没录
+  let measured = null;
+  if (binaryPath !== null && binaryPath !== undefined && String(binaryPath).trim() !== '') {
+    measured = path.resolve(expandHome(String(binaryPath).trim()));
+    try { if (!fs.statSync(measured).isFile()) throw new Error('not-file'); } catch {
+      throw new Error(`--binary 指向的路径不存在或不是文件：${measured}。launch 需要真实可执行文件路径。`);
+    }
+  }
   const localFile = path.join(LOCAL_DIR, `app_${name}.md`);
   const pattern = loadPattern(name);
   const isBrowser = pattern?.meta?.backend === 'web-access';
+  if (measured && isBrowser) {
+    throw new Error(`--binary 只用于桌面 app（direct 后端）；浏览器的定位靠 pattern 的 data_dir，不走可执行文件路径。`);
+  }
   if (!fs.existsSync(localFile) && !isBrowser) {
     throw new Error(
       `未找到本地 pattern：${localFile}\n` +
@@ -147,6 +159,7 @@ export async function registerApp(name, { port = null, doctorFn = null } = {}) {
   reg.apps[name] = {
     port: finalPort,
     binary: resolvedBinary,
+    ...(measured ? { binaryPath: measured } : {}), // 本机实测路径（--binary 录入）：apps/installSignal 的「确定装了」信号
     ...(meta.attach_only === true ? { attach_only: true } : {}), // 离线提示要知道这个端口不是 cdpa 开的
     registeredAt: prev?.registeredAt ?? new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -154,7 +167,7 @@ export async function registerApp(name, { port = null, doctorFn = null } = {}) {
       : drifted && prev?.port ? { portNote: `注册端口 ${prev.port} 被占，顺延至 ${finalPort}` } : {}),
   };
   writeUserRegistry(reg);
-  return { name, port: finalPort, drifted, external, preferred: port ?? null, file: localFile };
+  return { name, port: finalPort, drifted, external, preferred: port ?? null, file: localFile, binaryPath: measured };
 }
 
 // 浏览器型注册：doctor 全绿才写注册表（失败不写）。注册表条目没有固定端口——端口由浏览器每次启动时写进 DevToolsActivePort
@@ -214,6 +227,23 @@ export function recordPortDrift(name, port) {
 
 // ---- 状态 ----
 
+// 「在不在」信号链（方案四；调试口在线与否由调用方先探，这里只管安装信号）：
+//   ② 注册表实测 binaryPath（register --binary 录入）→ { installed: true, src: 'user' }
+//   ③ pattern 声明的 binary 候选存在 → { installed: true, src: 'pattern' }
+//   ④ pattern 声明的 data_dir 候选存在 → { installed: true, src: 'data' }（推断：卸载可能残留，apps 输出会标注）
+//   ⑤ 全无 → { installed: false, src: null }；pattern 连 binary/data_dir 都没声明（或没有 pattern）→ { installed: null, src: null }（无从判断）
+// decl 是 { binary, data_dir } 形状的声明（整个 pattern meta 或只读 frontmatter 的 loadDeclOnly 结果）
+export function installSignal(entry, decl) {
+  const bp = entry?.binaryPath;
+  if (typeof bp === 'string' && bp.trim() !== '') {
+    try { if (fs.statSync(expandHome(bp)).isFile()) return { installed: true, src: 'user' }; } catch { /* 实测路径已失效：按声明继续判 */ }
+  }
+  if (!decl || (decl.binary == null && decl.data_dir == null)) return { installed: null, src: null };
+  if (findBinary(decl)) return { installed: true, src: 'pattern' };
+  if (findDataDir(decl)) return { installed: true, src: 'data' };
+  return { installed: false, src: null };
+}
+
 // 全部注册条目 + 在线状态。direct：CDP 探活（在线 = 现在就能 attach）；web-access：/health 的 connected（只读，不弹窗）
 export async function appsWithStatus({ timeoutMs = 600 } = {}) {
   const entries = allEntries();
@@ -244,38 +274,37 @@ export async function appsWithStatus({ timeoutMs = 600 } = {}) {
       status = 'online';
       browser = v.Browser ?? '';
     } catch { /* 离线 */ }
-    // 注册表条目的 binary 字段是名称路由的 app 名（不是路径），不能拿来探测存在性——候选一律来自 pattern。
-    // installed = pattern 的 binary 候选在本机是否有「存在且是文件」的命中（resolveBinary 内建该判定，一套逻辑三平台）；
-    // pattern 缺失 → null（无从判断）；web-access → null（不探测浏览器本体）
-    let installed = null;
+    // 安装信号走四级链（installSignal）；binary 字段只装真实可执行文件路径（user/pattern 命中），data 命中说明不了可执行文件在哪
+    const sig = installSignal(e, hasPattern ? loadDeclOnly(patternFile) : {});
     let binary = null;
-    if (hasPattern) {
-      try { binary = resolveBinary({ binary: loadBinaryOnly(patternFile), app: e.name }); installed = true; } catch { installed = false; }
+    if (sig.installed) {
+      if (sig.src === 'user') binary = path.resolve(expandHome(e.binaryPath));
+      else if (sig.src === 'pattern') binary = findBinary(loadDeclOnly(patternFile));
     }
-    return { name: e.name, port: Number(e.port), backend: 'direct', status, browser, source: e.source, verified, hasPattern, binary, installed };
+    return { name: e.name, port: Number(e.port), backend: 'direct', status, browser, source: e.source, verified, hasPattern, binary, installed: sig.installed, installSrc: sig.src };
   }));
 }
 
-// 只读 frontmatter 的 binary 字段（避免整个 pattern 加载的开销与耦合）。值是项目 frontmatter 的宽松标量
+// 只读 frontmatter 的 binary / data_dir 两个字段（避免整个 pattern 加载的开销与耦合）。值是项目 frontmatter 的宽松标量
 //（路径可以不带引号），不能用 JSON.parse——实测 `darwin: [/Applications/Doubao.app/…]` 会炸；
 // 两种写法都认：内联数组 `darwin: [a, b]` 与列表项 `darwin:` + `  - a`
-function loadBinaryOnly(file) {
+function loadDeclOnly(file) {
   const text = fs.readFileSync(file, 'utf8').slice(0, 4000);
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/m);
   if (!m) return {};
-  const b = {};
-  let section = null; // 'binary' —— 正在读 binary 块
+  const out = {};
+  let section = null; // 正在读哪个声明块（binary / data_dir）
   let platform = null; // 正在读哪个平台的候选列表
   const clean = (x) => x.trim().replace(/^["']+|["']+$/g, '');
   const parseList = (v) => (v.startsWith('[') ? v.slice(1, -1).split(',').map(clean).filter((x) => x !== '') : [clean(v)]);
   for (const line of m[1].split(/\r?\n/)) {
     const km = line.match(/^(\w+):\s*(.*)$/);
-    if (km) { section = km[1] === 'binary' ? 'binary' : null; platform = null; continue; }
-    if (section !== 'binary') continue;
+    if (km) { section = km[1] === 'binary' || km[1] === 'data_dir' ? km[1] : null; platform = null; continue; }
+    if (!section) continue;
     const child = line.match(/^\s+(darwin|linux|win):\s*(.*)$/);
-    if (child) { platform = child[1]; b[platform] = []; const v = child[2].trim(); if (v) b[platform].push(...parseList(v)); continue; }
+    if (child) { platform = child[1]; out[section] ??= {}; out[section][platform] = []; const v = child[2].trim(); if (v) out[section][platform].push(...parseList(v)); continue; }
     const item = line.match(/^\s+-\s*(.+)$/);
-    if (item && platform) b[platform].push(clean(item[1]));
+    if (item && platform) out[section][platform].push(clean(item[1]));
   }
-  return b;
+  return out;
 }

@@ -73,11 +73,11 @@ expect: true
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `app` / `domain` | ✅ | 标识；site 型用 domain |
-| `binary` | 桌面 app 必填（浏览器型不填） | 平台 → 候选路径数组的映射 |
+| `binary` | 桌面 app 必填（浏览器型不填） | 平台 → 候选路径数组的映射。这里写的是**惯例候选**（声明式，非本机实测）；launch 需要真实可执行文件，装在非默认位置时用 `cdpa.mjs register <app> --binary <路径>` 把实测路径录入注册表（实测优先于惯例候选） |
 | `port` | 桌面 app 必填（浏览器型不填） | 注册表里的固定端口，9300-9399 段。例外：app 主进程自己写死了调试口（如 `appendSwitch('remote-debugging-port', …)`），按实际端口登记并在 registry.json 标 `external: true`、pattern 标 `attach_only: true` |
 | `attach_only` | 浏览器型必为 true | true 则 cdpa.mjs launch 直接拒绝 |
 | `backend` | 浏览器型必填 | `web-access`：连接由本机 web-access proxy 持有，cdpa 永不直连浏览器；缺省即 `direct`（桌面 app） |
-| `data_dir` | 浏览器型必填 | 各平台用户数据目录（含 `Local State` 的那一层，即浏览器身份）；写 `~` / `%LOCALAPPDATA%` 占位，不写个人路径 |
+| `data_dir` | 浏览器型必填；桌面型可选 | 浏览器型：各平台用户数据目录（含 `Local State` 的那一层，即浏览器身份）。桌面型：数据目录候选，存在即推断「装过 / 用过」（卸载可能残留；桌面 app 的数据目录多数不含 `Local State`，推断不要求它）；launch 不认它——只找到数据目录时会拒绝并指引 `--binary`。统一写 `~` / `%LOCALAPPDATA%` 占位，不写个人路径 |
 | `inspect_url` | 浏览器型必填 | 开启远程调试的设置页（Chrome `chrome://inspect/#remote-debugging`，Edge `edge://inspect/#remote-debugging`） |
 | `proxy` | 浏览器型可选 | 覆盖 web-access proxy 地址，缺省 `http://127.0.0.1:3456` |
 | `verified_app_version` | ✅ | doctor 全绿时的 app 版本 |

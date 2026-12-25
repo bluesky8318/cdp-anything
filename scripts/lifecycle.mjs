@@ -6,10 +6,10 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { listTargets, pickTarget, pickTargetRanked, probeVersion } from './cdp.mjs';
-import { resolveBinary } from './pattern.mjs';
+import { findBinary, findDataDir, resolveBinary } from './pattern.mjs';
 import { launchExtraEnv } from './validate.mjs';
-import { isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
-import { CONFIG_DIR, JOURNAL_FILE, SESSION_FILE } from './paths.mjs';
+import { allEntries, isPortTaken, pickPort, reservedPorts, recordPortDrift } from './registry.mjs';
+import { CONFIG_DIR, JOURNAL_FILE, SESSION_FILE, platformKey } from './paths.mjs';
 
 export { SESSION_FILE };
 
@@ -356,6 +356,25 @@ export async function waitReady(name, port, { child = null, errLog = null, timeo
     + (tail ? `\n启动日志（${errLog}）末尾：\n${tail}` : '') + `\n${LAUNCH_FAILURE_HINT}` + (transport === 'pipe' ? `\n${PIPE_FAILURE_HINT}` : ''));
 }
 
+// launch 侧的可执行文件解析（方案四级链的 launch 分支）：注册表实测 binaryPath → pattern 候选。
+// 只命中 data_dir 不 launch：数据目录可能只是卸载残留，且 launch 需要真实可执行文件——指引 register --binary
+function launchBinary(meta, entry) {
+  const measured = entry?.binaryPath;
+  if (typeof measured === 'string' && measured.trim() !== '') {
+    try { if (fs.statSync(measured).isFile()) return measured; } catch { /* 实测路径已失效：按 pattern 候选继续 */ }
+  }
+  const hit = findBinary(meta);
+  if (hit) return hit;
+  const dd = findDataDir(meta);
+  if (dd) {
+    throw new Error(
+      `在 ${platformKey()} 上只找到「${meta.app}」的数据目录（${dd}），没有可执行文件——数据目录可能只是卸载残留，launch 需要真实可执行文件路径。\n` +
+      `下一步：cdpa.mjs register ${meta.app} --binary <可执行文件路径> 把本机实测路径录入注册表（安装位置各机不同，cdpa 不猜）。然后重试 launch。`,
+    );
+  }
+  return resolveBinary(meta); // 全无 → resolveBinary 的「找不到可执行文件」报错
+}
+
 // launch：三态智能启动
 // ① 注册端口已有 CDP 在线 → 直接转 attach（已在运行，零侵入）
 // ② 端口不通：软件未运行 → 确认后代为启动（带注册端口）；软件在跑但没开调试端口 → 确认后完全退出，再冷启动注入
@@ -383,7 +402,7 @@ export async function launch(pattern, {
     throw new Error(`「${name}」是 attach-only（浏览器类，pattern 已标注）——cdpa 永不 launch。浏览器：cdpa.mjs register <app>（经 web-access 申请授权）后 cdpa.mjs use <app>；其他 attach_only 软件用 cdpa.mjs attach <端口> --app <app>。`);
   }
   const preferred = Number(pattern.meta.port);
-  const binary = resolveBinary(pattern.meta);
+  const binary = launchBinary(pattern.meta, allEntries().find((e) => e.name === pattern.name));
   // pattern 的 launch_env：确认之前先解析——声明不合法就动手前报错
   const extraEnv = launchExtraEnv(pattern.meta);
   const envNote = Object.keys(extraEnv).length > 0

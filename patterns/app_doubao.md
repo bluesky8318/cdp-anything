@@ -2,10 +2,12 @@
 app: doubao
 binary:
   darwin: [/Applications/Doubao.app/Contents/MacOS/Doubao]
+data_dir:
+  darwin: ~/Library/Application Support/Doubao
 port: 9333
 default_target: doubao://doubao-chat/chat
 verified_app_version: 2.40.20
-updated: 2026-12-23
+updated: 2026-12-25
 targets_topology: |
   聊天主窗口 = page，引导页 url 是 doubao://doubao-chat/chat（精确命中 default_target）；进入会话后 url 变 doubao://doubao-chat/chat/<id>、title 变「<会话标题> - 豆包」——靠 url「包含」唯一命中。其它路由（/chat/workbench 工作台、/chat/skills 等）同理，没有逐个验证
   launcher 小窗 = page，url doubao://doubao-launcher/chat?viewId=101，title「豆包」——里面是与主窗口同构的完整聊天 UI（testid 相同），选错窗口会把消息发进小窗

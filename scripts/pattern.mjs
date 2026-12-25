@@ -1,8 +1,9 @@
 // pattern.mjs — pattern 加载与解析：frontmatter（含一层嵌套与 inline 数组）+ check 块
 // 型别的单一真源是文件名前缀：app_* 为应用型，site_* 为站点型
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { PATTERNS_DIR } from './paths.mjs';
+import { PATTERNS_DIR, expandHome, platformKey } from './paths.mjs';
 
 export const BUILTIN_DIR = path.resolve(import.meta.dirname, '../patterns');
 export const LOCAL_DIR = PATTERNS_DIR;
@@ -121,18 +122,41 @@ export function listPatterns() {
   return [...seen.values()];
 }
 
-// 解析 binary 平台候选数组 → 第一个存在的路径；都不存在则抛带指引的错
-export function resolveBinary(meta) {
-  const b = meta.binary ?? {};
-  const platform = process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win' : 'linux';
-  // 候选必须是数组（单个字符串也接受）；只有「存在且是文件」才算命中——目录（如 /）不算
-  const raw = b[platform] ?? [];
-  const candidates = (Array.isArray(raw) ? raw : [raw]).filter((p) => typeof p === 'string' && p.trim() !== '');
-  for (const p of candidates) {
+// 候选统一成形：数组（单个字符串也接受）→ 过滤掉空与非字符串
+function candidatesOf(raw) {
+  return (Array.isArray(raw) ? raw : [raw]).filter((p) => typeof p === 'string' && p.trim() !== '');
+}
+
+// 解析 binary 平台候选数组 → 第一个「存在且是文件」的路径；没有命中返回 null（非抛出版，方案四信号链用）。
+// 只有「存在且是文件」才算命中——目录（如 /）不算
+export function findBinary(meta, { platform = process.platform } = {}) {
+  const key = platformKey(platform);
+  for (const p of candidatesOf(meta?.binary?.[key])) {
     try { if (fs.statSync(p).isFile()) return p; } catch { /* 不存在或不可读：看下一个 */ }
   }
+  return null;
+}
+
+// 解析 data_dir 平台候选 → 第一个存在的目录（展开 ~ 与 %LOCALAPPDATA% 后返回绝对路径）；没有命中返回 null。
+// 通用「装过/用过」信号（方案四）：只判目录存在，不要求 Local State——那是浏览器身份层的判据，
+// 桌面 app 的数据目录没有它（2026-12-25 实测：Doubao/MiniMax 有，WorkBuddy/ZCode/Figma 没有）
+export function findDataDir(meta, { platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA } = {}) {
+  const key = platformKey(platform);
+  for (const p of candidatesOf(meta?.data_dir?.[key])) {
+    const dir = path.resolve(expandHome(p, { home, localAppData }));
+    try { if (fs.statSync(dir).isDirectory()) return dir; } catch { /* 不存在：看下一个 */ }
+  }
+  return null;
+}
+
+// launch / 注册用的解析：找不到就抛带指引的错（错误文案被 binary.test.mjs 断言，改动要同步）
+export function resolveBinary(meta) {
+  const hit = findBinary(meta);
+  if (hit) return hit;
+  const key = platformKey();
+  const candidates = candidatesOf(meta?.binary?.[key]);
   throw new Error(
-    `在 ${platform} 上找不到 ${meta.app ?? '目标'} 的可执行文件。候选：${JSON.stringify(candidates)}。` +
-    `请确认已安装，或在 pattern 的 binary.${platform} 里修正路径。`,
+    `在 ${key} 上找不到 ${meta?.app ?? '目标'} 的可执行文件。候选：${JSON.stringify(candidates)}。` +
+    `请确认已安装；安装位置非默认时用 cdpa.mjs register ${meta?.app ?? '<app>'} --binary <可执行文件路径> 录入实测路径，或在 pattern 的 binary.${key} 里修正。`,
   );
 }

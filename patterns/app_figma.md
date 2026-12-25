@@ -2,6 +2,8 @@
 app: figma
 binary:
   darwin: [/Applications/Figma.app/Contents/MacOS/Figma]
+data_dir:
+  darwin: ~/Library/Application Support/Figma
 transport: pipe
 default_target: www.figma.com
 default_target_filter: |
@@ -9,7 +11,7 @@ default_target_filter: |
 target_tiebreak: viewport
 port: 9339
 verified_app_version: 126.13.7
-updated: 2026-12-24
+updated: 2026-12-25
 targets_topology: |
   首页视图（文件浏览器）= page，title「Recents – Figma」等随页面变，url 形如 https://www.figma.com/files/<组织 id>/recents-and-sharing/recently-viewed?fuid=<用户 id>——default_target 指它（靠 default_target_filter 认出来，不靠 title）
   文件标签 = 打开文件时复用一个预加载页：url 变成 https://www.figma.com/design/<key>/<文件名>（设计文件）或 https://www.figma.com/board/<key>/<文件名>（FigJam），title「<文件名> – Figma」；关标签后这个 target 消失

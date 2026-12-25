@@ -2,10 +2,12 @@
 app: zcode
 binary:
   darwin: [/Applications/ZCode.app/Contents/MacOS/ZCode]
+data_dir:
+  darwin: ~/Library/Application Support/ZCode
 port: 9336
 default_target: ZCode
 verified_app_version: 4.2.1
-updated: 2026-12-23
+updated: 2026-12-25
 targets_topology: |
   主窗口 = page，title「ZCode」，url 路径以 /out/renderer/index.html 结尾、query 里带 zcodeLaunchMarks={…时间戳…}（每次启动都变，不要用完整 url 匹配）；default_target 指它
   另有 4 个 type=worker 的 target（url、title 都是空串），不是 UI，不要当 target

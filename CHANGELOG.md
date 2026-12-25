@@ -12,6 +12,9 @@
 - **安全口径**：实例常驻 = 调试口（本机提权面）持续存在。launch 的确认文案就是风险告知；敏感 app 用完建议手动完全退出。SKILL.md / README / SECURITY / security-notes / lifecycle / troubleshooting 已同步。
 
 ### 新增
+- **apps 安装状态四级链**：● 在线（调试口可连）→ 注册表实测路径 → pattern 惯例候选 → data_dir 数据目录（推断「装过 / 用过」，卸载可能残留）→ ✗ 未安装。`apps` 的 ○ 标注安装依据（`[binary: 注册表实测]` / `[binary: 惯例候选]` / `[data: 数据目录·推断，可能已卸载]`）；未安装与「装了没开」从此可区分，且一套探测逻辑三平台通用（不按平台写分支）。
+- **`register --binary <路径>`**：把本机实测可执行文件路径录入注册表——安装位置各机不同，cdpa 不猜；录入后它优先于 pattern 惯例候选，launch / apps 由此确定「装了」。浏览器型不接受（定位靠 data_dir）。
+- **data_dir 升级为通用安装信号**：此前浏览器专用字段，桌面 app 的 pattern 也可声明（桌面 app 的数据目录多数不含 `Local State`，安装推断不要求它；浏览器身份层的判据不变）。8 个桌面 pattern 已补 darwin data_dir（2026-12-25 真机核实）；launch 只认真实可执行文件，只找到数据目录时拒绝并指引 `--binary`。
 
 - **`cdpa.mjs apps` 三态**：● 可连接 / ○ 已安装未运行 / ✗ 未安装（按 pattern 里 binary 候选路径的存在性检查，一套逻辑三平台通用；注册表旧路径失效时以当下为准）。`resolve` 报错同步区分「未安装」（没有候选可执行文件）与「离线」（装了但调试口无响应）。
 - **Windows 实例检测**：`findRunningInstances` 在 win32 用 `tasklist` 按映像名找——「已运行但没开调试口 → 先确认再退再开」的流程此前在 Windows 上失效（检测恒返回空）。

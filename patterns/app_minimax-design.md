@@ -2,6 +2,8 @@
 app: minimax-design
 binary:
   darwin: [/Applications/MiniMax Design.app/Contents/MacOS/MiniMax Design]
+data_dir:
+  darwin: ~/Library/Application Support/MiniMax
 port: 9337
 default_target: app://./workspace
 verified_app_version: 4.0.24
