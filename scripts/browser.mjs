@@ -7,17 +7,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { isPortTaken } from './registry.mjs';
 import { classifyHealth, getHealth, DEFAULT_PROXY } from './webaccess.mjs';
+import { expandHome, platformKey } from './paths.mjs';
 
-export function platformKey(platform = process.platform) {
-  return platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'win' : 'linux';
-}
-
-// 展开 ~ 与 %LOCALAPPDATA%（pattern 里不写个人路径，铁律：内置 pattern 脱敏）
-export function expandHome(p, { home = os.homedir(), localAppData = process.env.LOCALAPPDATA } = {}) {
-  const s = String(p ?? '');
-  const t = s.startsWith('~') ? home + s.slice(1) : s;
-  return /^%LOCALAPPDATA%[\\/]/i.test(t) && localAppData ? localAppData + path.sep + t.replace(/^%LOCALAPPDATA%[\\/]/i, '') : t;
-}
+// 通用路径工具的真源在 paths.mjs；这里再导出，既有 import 不用改
+export { expandHome, platformKey };
 
 // 数据目录 = 含 Local State 的那一层（浏览器身份）。不存在就明确说「未检测到」
 export function resolveDataDir(meta, { platform = process.platform, home = os.homedir(), localAppData = process.env.LOCALAPPDATA, exists = fs.existsSync } = {}) {

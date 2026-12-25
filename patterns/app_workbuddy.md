@@ -2,12 +2,14 @@
 app: workbuddy
 binary:
   darwin: [/Applications/WorkBuddy.app/Contents/MacOS/Electron]
+data_dir:
+  darwin: ~/Library/Application Support/WorkBuddy
 port: 9334
 default_target: WorkBuddy
 launch_env:
   NODE_ENV: development
 verified_app_version: 5.14.0
-updated: 2026-12-24
+updated: 2026-12-25
 targets_topology: |
   主窗口 = page，title「WorkBuddy」，url 路径以 app.asar/renderer/index.html 结尾；query 里带 wbSeedToken（登录态相关的密钥；5.13.2 上还见过 accountSnapshot 账号快照）——wbSeedToken 每次启动都变，不要落日志、不要拿完整 url 当匹配键（default_target 用 title）
   设置窗口 = 第 2 个 page，title 同样是「WorkBuddy」，url 多出 windowAppId=settings&windowKind=settings、不带 wbSeedToken——设置开着时按 title 找会报歧义：主窗口用 --target wbSeedToken（只看参数名，不含值），设置窗口用 --target windowKind=settings

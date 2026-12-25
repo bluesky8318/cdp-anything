@@ -8,7 +8,7 @@ import path from 'node:path';
 // paths.mjs 在 import 时读 CDPA_HOME：先设好再动态 import（直接 import 会读到真实 ~/.cdp-anything，既不隔离也可能随机器状态漂移）
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-reg-'));
 process.env.CDPA_HOME = HOME;
-const { pickPort, PORT_MIN, PORT_MAX, builtinEntries, allEntries, appsWithStatus, USER_REGISTRY_FILE } = await import('../../scripts/registry.mjs'); // USER_REGISTRY_FILE = REGISTRY_FILE 的别名
+const { pickPort, PORT_MIN, PORT_MAX, builtinEntries, allEntries, appsWithStatus, installSignal, registerApp, USER_REGISTRY_FILE } = await import('../../scripts/registry.mjs'); // USER_REGISTRY_FILE = REGISTRY_FILE 的别名
 const { LOCAL_DIR } = await import('../../scripts/pattern.mjs');
 
 test.after(() => fs.rmSync(HOME, { recursive: true, force: true }));
@@ -61,10 +61,10 @@ test('allEntries：返回合并视图（含 source 标记）', () => {
 // ---- apps 三态（● 可连接 / ○ 已安装未运行 / ✗ 未安装）----
 
 // 假 pattern：binary 候选块按 style 给（inline = 内联数组不带引号；list = 列表项）——两种写法都要能解析
-const makePattern = (name, binBlock) => {
+const makePattern = (name, block, field = 'binary') => {
   fs.mkdirSync(LOCAL_DIR, { recursive: true });
   fs.writeFileSync(path.join(LOCAL_DIR, `app_${name}.md`),
-    ['---', `app: ${name}`, 'port: 9390', 'verified_app_version: 1.0.0', 'updated: 2026-12-25', 'targets_topology: one', 'binary:', binBlock, '---', ''].join('\n'));
+    ['---', `app: ${name}`, 'port: 9390', 'verified_app_version: 1.0.0', 'updated: 2026-12-25', 'targets_topology: one', `${field}:`, block, '---', ''].join('\n'));
 };
 const writeUserReg = (apps) => {
   fs.mkdirSync(path.dirname(USER_REGISTRY_FILE), { recursive: true });
@@ -85,6 +85,7 @@ test('appsWithStatus 三态：候选命中 → installed=true；候选全不存�
   const rows = await appsWithStatus({ timeoutMs: 300 });
   const a = rows.find((r) => r.name === 'zz-installed');
   assert.equal(a.installed, true);
+  assert.equal(a.installSrc, 'pattern'); // 惯例候选命中
   assert.equal(a.binary, bin);
   assert.equal(a.status, 'offline'); // 探测的假端口没人听
   const m = rows.find((r) => r.name === 'zz-missing');
@@ -92,4 +93,70 @@ test('appsWithStatus 三态：候选命中 → installed=true；候选全不存�
   assert.equal(m.binary, null);
   const n = rows.find((r) => r.name === 'zz-nopat');
   assert.equal(n.installed, null);
+});
+
+// ---- 方案四：安装信号四级链 ----
+
+test('installSignal：注册表实测 binaryPath 最优先；实测路径失效则落到 pattern 候选；全无 → false；无可判断 → null', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-sig-'));
+  const bin = path.join(dir, 'tool');
+  fs.writeFileSync(bin, '#!/bin/sh\n');
+  // ② 注册表实测路径（user）
+  assert.deepEqual(installSignal({ binaryPath: bin }, {}), { installed: true, src: 'user' });
+  // 实测路径失效 → 落到 ③ pattern 候选
+  const decl = { binary: { [process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win' : 'linux']: [bin] } };
+  assert.deepEqual(installSignal({ binaryPath: '/no/such/tool' }, decl), { installed: true, src: 'pattern' });
+  // ④ 只有 data_dir 命中 → data（推断）；键用当前平台（CI 矩阵每个 runner 都要命中，别写死 darwin）
+  const KEY = process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win' : 'linux';
+  assert.deepEqual(installSignal(null, { data_dir: { [KEY]: dir } }), { installed: true, src: 'data' });
+  // ⑤ 声明了候选但全不存在 → false
+  assert.deepEqual(installSignal(null, { binary: { darwin: ['/no/such/a'] } }), { installed: false, src: null });
+  // 无声明 / 无 pattern → null（无从判断，不冤枉）
+  assert.deepEqual(installSignal(null, {}), { installed: null, src: null });
+  assert.deepEqual(installSignal(null, null), { installed: null, src: null });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('registerApp --binary：录入本机实测路径（binaryPath 存进注册表）；路径不存在则拒绝；浏览器型拒收', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-regbin-'));
+  const bin = path.join(dir, 'Demo');
+  fs.writeFileSync(bin, '#!/bin/sh\n');
+  // 本文件自己的假 pattern：binary 候选全不存在（e.binary=null，正好隔离出 binaryPath 的贡献）。
+  // registerApp 走 validateAppPattern，比 makePattern 多要求 check 围栏，所以这里直接写完整文件
+  fs.mkdirSync(LOCAL_DIR, { recursive: true });
+  fs.writeFileSync(path.join(LOCAL_DIR, 'app_demoext.md'), ['---', 'app: demoext', 'port: 9390', 'verified_app_version: 1.0.0', 'updated: 2026-12-25', 'targets_topology: one', 'binary:',
+    '  darwin: [/no/such/cdpa-demoext]', '  linux: [/no/such/cdpa-demoext]', '  win: [C:\\no\\such\\cdpa-demoext]', '---', '## 用', '### 探活', '```check', 'name: 探活', 'eval: 1 + 1', 'expect: 2', '```', ''].join('\n'));
+  const r = await registerApp('demoext', { binaryPath: bin });
+  assert.equal(r.binaryPath, bin);
+  const e = allEntries().find((x) => x.name === 'demoext');
+  assert.equal(e.binaryPath, bin);
+  await assert.rejects(registerApp('demoext', { binaryPath: '/no/such/Demo' }), /--binary 指向的路径不存在或不是文件/);
+  // 浏览器型（chrome 走内置 pattern，backend: web-access）拒收 --binary
+  await assert.rejects(registerApp('chrome', { binaryPath: bin }), /--binary 只用于桌面 app/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('appsWithStatus 方案四链：实测路径命中 [user]；只有 data_dir 命中 [data]（可能已卸载）；binary 与 data_dir 都不在 → ✗', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-apps-'));
+  const bin = path.join(dir, 'user-bin');
+  fs.writeFileSync(bin, '#!/bin/sh\n');
+  const dd = path.join(dir, 'userdata');
+  fs.mkdirSync(dd);
+  // 两个假 pattern：zz-user 的 binary 候选全不存在（逼出 binaryPath 的贡献）；zz-data 只声明 data_dir
+  makePattern('zz-user', '  darwin: [/no/such/zz-user]\n  linux: [/no/such/zz-user]\n  win: [C:\\no\\such\\zz-user]');
+  makePattern('zz-data', `  darwin: [${dd}]\n  linux: [${dd}]\n  win: [${dd}]`, 'data_dir'); // 只声明 data_dir：目录存在即「装过/用过」推断
+  writeUserReg({
+    'zz-user': { port: 9393, binary: 'zz-user', binaryPath: bin },
+    'zz-data': { port: 9394, binary: 'zz-data' },
+  });
+  const rows = await appsWithStatus({ timeoutMs: 300 });
+  const u = rows.find((r) => r.name === 'zz-user');
+  assert.equal(u.installed, true);
+  assert.equal(u.installSrc, 'user');
+  assert.equal(u.binary, bin);
+  const d = rows.find((r) => r.name === 'zz-data');
+  assert.equal(d.installed, true);
+  assert.equal(d.installSrc, 'data');
+  assert.equal(d.binary, null); // data 命中说明不了可执行文件在哪
+  fs.rmSync(dir, { recursive: true, force: true });
 });

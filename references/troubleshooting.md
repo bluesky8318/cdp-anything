@@ -29,3 +29,4 @@
 | 报「默认 target 选不出来：N 个 target 匹配「…」，但没有一个满足 pattern 的 default_target_filter」 | 匹配 `default_target` 的 target 在，但默认视图还没加载出来（或已关闭） | 等几秒重试（窗口被挡住时先 `wake`）；`cdpa.mjs targets` 看现在有哪些；显式 `--target` 不经过滤器，由调用方自己负责 |
 | 省略 --target 报「有歧义：…但没有一个可见」或「…视口一样大」 | pattern 声明了 `target_tiebreak: viewport`，匹配到的却都不可见 / 一样大（如 Figma 打开文件后首页视图与文件标签都是 1400×862） | 用 `--target <id>` 或 url 片段明确指定；能稳定复现时由 pattern 作者补 `default_target_filter` |
 | launch 等满 20 秒报端口没就绪，app 明明起来了，日志里什么都没有（Figma） | app 静默丢弃了 `--remote-debugging-port`（Figma 126.1.2 起），只认 `--remote-debugging-pipe` | pattern 写 `transport: pipe`（launch 走管道桥接）；别的 app 先查它的主进程代码剥了哪些开关，如实记录，不硬绕 |
+| launch / use 报「…未安装（本机既没有 binary 候选路径里的可执行文件，也没有 data_dir 数据目录）」或「只找到「<app>」的数据目录（…），没有可执行文件」 | 安装位置不在 pattern 的惯例候选里（自选安装目录），或只剩数据目录（卸载残留也算「装过」的证据）；launch 只认真实可执行文件 | 装在非默认位置：`cdpa.mjs register <app> --binary <可执行文件路径>` 录入实测路径后重试；确实没装：先装 app（数据目录命中只是推断，cdpa 不猜可执行文件在哪） |

@@ -2,10 +2,12 @@
 app: micloud
 binary:
   darwin: [/Applications/小米云服务.app/Contents/MacOS/小米云服务]
+data_dir:
+  darwin: ~/Library/Application Support/MiCloud
 port: 9338
 default_target: 小米云服务
 verified_app_version: 3.0.2
-updated: 2026-12-23
+updated: 2026-12-25
 targets_topology: |
   主窗口 = page，title「小米云服务」，url 路径以 /entries/index.html 结尾（default_target 指它）；左侧导航 9 项：云相册 / 云输入 / 云盘 / 笔记 / 短信/通话 / 通讯录 / 录音 / 查找设备 / 设置
   各功能模块各是一个 type=webview 的 target，点导航才创建，切走后一部分会被销毁（实测云盘、录音留着，云输入 / 笔记 / 短信 / 通讯录 / 查找设备切走后消失）；title 依次是 云输入 / 小米云盘 / 笔记 / 短信 / 通讯录 / 录音 / 查找设备，url 为 i.mi.com 的远程网页（云盘 https://i.mi.com/drive/h5，录音 https://i.mi.com/record）

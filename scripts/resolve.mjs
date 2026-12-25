@@ -2,8 +2,8 @@
 // direct（桌面 app）：注册端口 → 不在线时按 pattern 的 data_dir 读 DevToolsActivePort 再探一次 → 仍不在线则报错并给下一步
 // web-access（浏览器）：只认 /health 的 connected === true；proxy 不在或未连接都报错并给出下一步
 // 本模块只读：不写注册表、不写会话、不申请授权
-import { loadPattern, resolveBinary } from './pattern.mjs';
-import { allEntries, findUnsupported, unsupportedApps } from './registry.mjs';
+import { loadPattern } from './pattern.mjs';
+import { allEntries, findUnsupported, installSignal, unsupportedApps } from './registry.mjs';
 import { probeVersion } from './cdp.mjs';
 import { classifyHealth, DEFAULT_PROXY, getHealth } from './webaccess.mjs';
 import { CDPA_WEB_ACCESS_DIRS, findWebAccessDir, readActivePort, resolveDataDir } from './browser.mjs';
@@ -81,10 +81,12 @@ async function resolveDirect(name, entry, meta, { probe }) {
      : entry.external
        ? `端口 ${entry.port} 是外部固定端口（由启动参数决定）：请以 --remote-debugging-port=${entry.port} 启动 ${name}，或 cdpa.mjs attach <端口> --app ${name}`
        : `cdpa.mjs launch ${name}（执行前会确认）`;
-    // 未安装区分：pattern 的 binary 候选在本机一个都不存在（同一套 fs.existsSync 探测，三平台一致）。
-    // 只换开头一句事实，下一步指引不变
+    // 未安装区分走安装信号链（方案四）：binary 与 data_dir 候选全都不在 → 未安装；
+    // 有 data_dir 命中（可能只是卸载残留）→ 离线为主、括注推断；无可判断依据 → 离线。下一步指引不变
+    const sig = installSignal(entry, meta);
     let head = `「${name}」离线（注册端口 ${entry.port ?? '-'} 无响应）。`;
-    try { resolveBinary(meta); } catch { head = `「${name}」未安装（本机没有 pattern 候选路径里的可执行文件）。`; }
+    if (sig.installed === false) head = `「${name}」未安装（本机既没有 binary 候选路径里的可执行文件，也没有 data_dir 数据目录）。`;
+    else if (sig.src === 'data') head += '本机只找到它的数据目录（推断装过，可能已卸载）。';
     throw new Error(`${head}\n下一步：${how}。`);
  }
   return { app: name, backend: 'direct', port, browser, source: entry.source, drifted, external: Boolean(entry.external) };

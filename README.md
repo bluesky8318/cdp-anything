@@ -70,6 +70,8 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 其它 Chromium 内核软件按 [DISCOVER.md](DISCOVER.md) 自己产出 pattern。**本项目只走 CDP**：打不开调试口的软件就是不支持，不换系统无障碍树等旁路通道（[ADR-0003](docs/adr/0003-cdp-only-and-launch-env.md)）。
 
+`cdpa.mjs apps` 区分安装状态：● 在线（调试口可连）/ ○ 已安装未运行 / ✗ 未安装。安装判定是一条四级链：注册表实测路径（`cdpa.mjs register <app> --binary <可执行文件路径>` 录入，装在非默认位置时用它）→ pattern 的 binary 惯例候选 → data_dir 数据目录（推断「装过 / 用过」，卸载可能残留）→ 全都没有即 ✗。○ 后标注依据；launch 只认真实可执行文件，只找到数据目录时会拒绝并指引 `--binary`。
+
 已知不支持：小米互联服务（超级小爱，`com.xiaomi.hyperConnect`）——4.0.5 的打包版拒绝调试参数与调试管道，没有环境变量例外（2026-12-24 读它的主进程代码确认）。登记在 `patterns/registry.json` 的 `unsupported`：`cdpa.mjs apps` 会列出，`cdpa.mjs use` 直接报「不支持 CDP」。
 
 ### 平台验证状态

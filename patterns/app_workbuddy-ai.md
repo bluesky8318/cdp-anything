@@ -2,10 +2,12 @@
 app: workbuddy-ai
 binary:
   darwin: [/Applications/WorkBuddy AI.app/Contents/MacOS/Electron]
+data_dir:
+  darwin: ~/Library/Application Support/WorkBuddy AI
 port: 9335
 default_target: WorkBuddy
 verified_app_version: 5.12.5
-updated: 2026-12-23
+updated: 2026-12-25
 targets_topology: |
   主窗口 = page，title「WorkBuddy」，url 路径以 app.asar/renderer/index.html 结尾，query 里带 wbSeedToken（密钥）与 accountSnapshot（账号快照）——每次启动都变且含隐私，不要落日志、不要拿完整 url 做匹配；default_target 指它
   设置窗口 = 打开「设置」后才出现的第 2 个 page，title「WorkBuddy AI」（url 带 windowKind=settings），排在列表第一位；关闭后恢复 1 个

@@ -1,7 +1,10 @@
 // pattern.test.mjs — pattern.mjs 单元测试（合成数据，无外部依赖）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFrontmatter, parseChecks, typeOf } from '../../scripts/pattern.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseFrontmatter, parseChecks, typeOf, findBinary, findDataDir } from '../../scripts/pattern.mjs';
 
 test('frontmatter：标量、布尔、inline 数组', () => {
   const { meta } = parseFrontmatter('---\napp: obsidian\nattach_only: false\nport: 9301\n---\n正文');
@@ -83,4 +86,31 @@ test('check 块解析：name: 优先于标题；同一标题下挂多个检查�
     '```',
   ].join('\n');
   assert.deepEqual(parseChecks(body).map((c) => c.name), ['explicit', 'check-2']);
+});
+
+// ---- 方案四：binary / data_dir 存在性探测（findBinary / findDataDir）----
+
+test('findBinary：存在且是文件的候选命中；目录不算；全不存在 → null；字符串候选按单元素数组处理', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-fb-'));
+  const bin = dir + '/tool';
+  fs.writeFileSync(bin, '#!/bin/sh\n');
+  const KEY = process.platform === 'win32' ? 'win' : process.platform; // pattern 的平台键走 platformKey 映射（win32→win），别用原始 process.platform 当键
+  assert.equal(findBinary({ binary: { [KEY]: [bin, '/no/such/a'] } }), bin); // 首个命中的返回
+  assert.equal(findBinary({ binary: { [KEY]: dir } }), null); // 目录不是可执行文件
+  assert.equal(findBinary({ binary: { [KEY]: ['/no/such/a'] } }), null);
+  assert.equal(findBinary({}), null); // 没声明
+  assert.equal(findBinary({ binary: { [KEY]: bin } }), bin); // 字符串候选 = 单元素数组
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('findDataDir：存在的目录命中（不要求 Local State——桌面 app 的数据目录多数没有）；~ 按 home 展开；不存在 → null', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-fd-'));
+  const dd = home + '/Application Support/DemoApp';
+  fs.mkdirSync(dd, { recursive: true }); // 空目录也算（卸载残留也是「装过」的证据）
+  const KEY = process.platform === 'win32' ? 'win' : process.platform; // platformKey 映射（win32→win）
+  assert.equal(findDataDir({ data_dir: { [KEY]: [dd] } }, { home }), path.resolve(dd)); // 实现返回 path.resolve 后的规范路径（win 上混斜杠会被归一化）
+  assert.equal(findDataDir({ data_dir: { [KEY]: '~/Application Support/DemoApp' } }, { home }), path.resolve(dd)); // ~ 展开
+  assert.equal(findDataDir({ data_dir: { [KEY]: ['/no/such/dir'] } }, { home }), null);
+  assert.equal(findDataDir({}, { home }), null);
+  fs.rmSync(home, { recursive: true, force: true });
 });

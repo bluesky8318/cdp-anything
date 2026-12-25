@@ -412,3 +412,32 @@ test('executeChecks：报告带 appVersion / verifiedAppVersion / versionMatches
   assert.equal(r3.versionMatches, null);
   assert.ok(out.some((l) => /app 版本：已安装 未知 \/ pattern 验证 -$/.test(l)));
 });
+
+// ---- 方案四：launch 的 binary 解析链（实测路径 → 惯例候选 → 数据目录拒绝）----
+
+test('launch：只声明 data_dir 且目录存在（无 binary 候选、无实测路径）→ 拒绝并指引 register --binary；不写会话', async () => {
+  const dd = path.join(HOME, 'dd-DemoApp');
+  fs.mkdirSync(dd, { recursive: true });
+  const { deps, calls } = harness();
+  const meta = { app: 'demo', port: 9393, default_target: 'Demo', data_dir: { darwin: [dd], linux: [dd], win: [dd] } };
+  await assert.rejects(
+    () => L.launch({ name: 'demo', source: 'test', meta }, { ...deps }),
+    /数据目录[\s\S]*register demo --binary/, // 数据目录可能是卸载残留，launch 只认真实可执行文件
+  );
+  assert.deepEqual(calls.log, []); // 抛在确认之前
+  assert.equal(L.readSession(), null);
+});
+
+test('launch：pattern 不声明 binary 候选，但注册表有实测 binaryPath → 用实测路径照常走（端口在线转 attach）', async (t) => {
+  const port = await fakeCdp(t);
+  const bin = path.join(HOME, 'measured-Demo');
+  fs.writeFileSync(bin, '#!/bin/sh\n');
+  fs.mkdirSync(path.dirname(REGISTRY_FILE), { recursive: true });
+  fs.writeFileSync(REGISTRY_FILE, JSON.stringify({ apps: { demo: { port, binary: 'demo', binaryPath: bin } } }));
+  const { deps, calls } = harness();
+  const meta = { app: 'demo', port, default_target: 'Demo' }; // 完全没有 binary / data_dir 声明
+  const s = await L.launch({ name: 'demo', source: 'test', meta }, { ...deps, probe: probeVersion });
+  assert.equal(s.reused, true);
+  assert.equal(s.mode, 'attach');
+  assert.deepEqual(calls.log, []);
+});

@@ -20,7 +20,7 @@ const HELP = `cdpa v${VERSION} — 经 CDP 操作一切 Chromium 内核软件（
 
 用法：node <skill>/scripts/cdpa.mjs <命令> …   （<skill> = 本 skill 目录；下表省略这个前缀）
   cdpa.mjs apps [--json]                     列出全部已注册软件：端口/后端、在线状态、pattern 来源
-  cdpa.mjs register <app> [--port <n>]       注册 pattern（须先 discover 验证）；浏览器（如 chrome）= 申请授权 + 连接
+  cdpa.mjs register <app> [--port <n>] [--binary <路径>]   注册 pattern（须先 discover 验证）；--binary 录入本机实测可执行文件路径（安装位置非默认的软件）；浏览器（如 chrome）= 申请授权 + 连接
   cdpa.mjs unregister <app>                  从用户注册表移除
   cdpa.mjs use <app>                         按名字切到已注册软件（之后命令默认作用于它，不碰端口）
   cdpa <命令> --app <app>                单次按名字指定目标（不写会话）
@@ -75,6 +75,7 @@ function parseArgs(argv) {
     else if (a === '--timeout') flags.timeout = Number(argv[++i]);
    else if (a === '--hold') flags.hold = Number(argv[++i]);
     else if (a === '--history') flags.history = true;
+    else if (a === '--binary') flags.binary = argv[++i];
     else positional.push(a);
   }
   return { positional, flags };
@@ -256,7 +257,7 @@ async function main() {
         return;
       }
       const mark = (a) => (a.status === 'online' ? '●' : a.installed === false ? '✗' : '○');
-      console.log(`已注册软件（${apps.length}）：● 可连接 / ○ 已安装未运行 / ✗ 未安装`);
+      console.log(`已注册软件（${apps.length}）：● 可连接 / ○ 已安装未运行 / ✗ 未安装（○ 后标注安装依据：注册表实测 / 惯例候选 / 数据目录·推断）`);
       for (const a of apps) {
         const src = a.source === 'user' ? 'user' : 'builtin';
         const verified = a.verified ? ` verified=${a.verified}` : '';
@@ -266,9 +267,13 @@ async function main() {
           else console.log(a.detail === 'proxy 未运行' ? '    → 浏览器后端依赖 web-access：先运行它的 scripts/check-deps.mjs' : `    → cdpa.mjs register ${a.name} 重新申请连接（浏览器弹一次授权窗）`);
           continue;
         }
-        console.log(`${mark(a)} ${a.name.padEnd(16)} 端口 ${String(a.port).padEnd(5)} [${src}]${verified}${a.status === 'online' && a.browser ? `  ${a.browser}` : ''}`);
+        // 离线行的安装来源标注（方案四）：user = register --binary 实测；pattern = 惯例候选命中；data = 数据目录推断（可能已卸载）
+        const tag = a.installSrc === 'user' ? '  [binary: 注册表实测]'
+          : a.installSrc === 'pattern' ? '  [binary: 惯例候选]'
+          : a.installSrc === 'data' ? '  [data: 数据目录·推断，可能已卸载]' : '';
+        console.log(`${mark(a)} ${a.name.padEnd(16)} 端口 ${String(a.port).padEnd(5)} [${src}]${verified}${tag}${a.status === 'online' && a.browser ? `  ${a.browser}` : ''}`);
        if (a.status === 'online') console.log(`    → cdpa.mjs use ${a.name}（按名字）或 cdpa.mjs attach ${a.port}`);
-        else if (a.installed === false) console.log(`    → 未安装：本机没有 pattern 的 binary 候选路径里的可执行文件。装好后 cdpa.mjs launch ${a.name}`);
+        else if (a.installed === false) console.log(`    → 未安装：本机没有 binary 候选，也没有 data_dir 数据目录。装在非默认位置时 cdpa.mjs register ${a.name} --binary <可执行文件路径> 录入实测路径，装好后 cdpa.mjs launch ${a.name}`);
         else {
           // 离线：attach_only 的只能用户自己启动；其余给出 launch 提示
           const meta = a.hasPattern ? loadPattern(a.name)?.meta : null;
@@ -283,8 +288,8 @@ async function main() {
 
     case 'register': {
       const name = positional[0];
-      if (!name) throw new Error('用法：cdpa.mjs register <app> [--port <n>]（桌面 app 须先 discover 验证并把 pattern 放到 ~/.cdp-anything/patterns/；浏览器如 chrome 需要 web-access）');
-      const r = await registerApp(name, { port: flags.port ?? null });
+      if (!name) throw new Error('用法：cdpa.mjs register <app> [--port <n>] [--binary <可执行文件路径>]（桌面 app 须先 discover 验证并把 pattern 放到 ~/.cdp-anything/patterns/；浏览器如 chrome 需要 web-access）');
+      const r = await registerApp(name, { port: flags.port ?? null, binaryPath: flags.binary ?? null });
       if (r.backend === 'web-access') {
         console.log(`✓ 已注册浏览器「${r.name}」（后端 web-access：${r.proxy}，${r.reused ? '复用已有连接' : '本次新授权'}；doctor ${r.report.passed}/${r.report.total} passed）`);
         console.log(`  之后：cdpa.mjs use ${r.name}，或任意命令加 --app ${r.name}；操作时用 --target 指定 tab。`);
@@ -294,6 +299,7 @@ async function main() {
         console.log(r.external
           ? `  之后：实例以端口 ${r.port} 启动后，cdpa.mjs use ${r.name}（外部固定端口不由 cdpa 分配，launch 不会改它）；cdpa.mjs apps 查看全部。`
           : `  之后：cdpa.mjs launch ${r.name} 智能启动，或 cdpa.mjs use ${r.name}；cdpa.mjs apps 查看全部。`);
+      if (r.binaryPath) console.log(`  已记录本机实测可执行文件：${r.binaryPath}（apps/launch 的「确定装了」信号）。安装位置变了就重新 register --binary 更新。`);
       console.log(`  建议把端口 ${r.port} 回填到 pattern frontmatter 的 port 字段，保持两处一致。`);
       console.log('  💡 本地探索出的 pattern 欢迎贡献到本项目（提 issue 或按 CONTRIBUTING.md 提 PR），让更多人直接用。');
       return;

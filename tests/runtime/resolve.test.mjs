@@ -36,17 +36,32 @@ test('resolveApp（direct）：注册端口离线 → 按 pattern 的数据目�
   assert.equal(r.browser, 'Obsidian/1.0');
 });
 
-test('resolveApp（direct）：彻底离线 → 指向 launch；pattern 的 binary 候选一个都不存在时报「未安装」，有候选时报「离线」', async (t) => {
+test('resolveApp（direct）：彻底离线 → 指向 launch；安装信号定口径——binary/data_dir 全不命中报「未安装」，只有 data_dir 命中注明推断，无可判断或 binary 命中报「离线」', async (t) => {
+  const entries = [{ name: 'obs', port: 9301, source: 'user' }];
+  // 没有 pattern（或 pattern 没声明 binary/data_dir）：无从判断装没装 → 只说离线，不冤枉
   await assert.rejects(
-    () => resolveApp('obs', { entries: [{ name: 'obs', port: 9301, source: 'user' }], pattern: null, probe: down }),
-    /「obs」未安装（本机没有 pattern 候选路径里的可执行文件）[\s\S]*cdpa\.mjs launch obs/,
+    () => resolveApp('obs', { entries, pattern: null, probe: down }),
+    /「obs」离线（注册端口 9301 无响应）[\s\S]*cdpa\.mjs launch obs/,
   );
+  // binary 候选全不存在、也没有数据目录 → 未安装（方案四的 ⑤）
+  await assert.rejects(
+    () => resolveApp('obs', { entries, pattern: { meta: { app: 'obs', binary: { [platformKey()]: ['/no/such/Obsidian'] } } }, probe: down }),
+    /「obs」未安装（本机既没有 binary 候选路径里的可执行文件，也没有 data_dir 数据目录）[\s\S]*cdpa\.mjs launch obs/,
+  );
+  // 只有 data_dir 命中（binary 候选缺失）：可能只是卸载残留 → 离线为主 + 推断标注
+  const dd = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-resolve-dd-'));
+  t.after(() => fs.rmSync(dd, { recursive: true, force: true }));
+  await assert.rejects(
+    () => resolveApp('obs', { entries, pattern: { meta: { app: 'obs', data_dir: { [platformKey()]: dd } } }, probe: down }),
+    (e) => /「obs」离线（注册端口 9301 无响应）/.test(e.message) && /只找到它的数据目录（推断装过，可能已卸载）/.test(e.message) && /cdpa\.mjs launch obs/.test(e.message),
+  );
+  // binary 候选真实存在：装了，只是没开调试口 → 还是「离线」的说法（原回归保留）
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpa-resolve2-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, 'Obsidian');
-  fs.writeFileSync(bin, '#!/bin/sh\n'); // 候选真实存在：装了，只是没开调试口 → 还是「离线」的说法
+  fs.writeFileSync(bin, '#!/bin/sh\n');
   await assert.rejects(
-    () => resolveApp('obs', { entries: [{ name: 'obs', port: 9301, source: 'user' }], pattern: { meta: { app: 'obs', binary: { [platformKey()]: [bin] } } }, probe: down }),
+    () => resolveApp('obs', { entries, pattern: { meta: { app: 'obs', binary: { [platformKey()]: [bin] } } }, probe: down }),
     /「obs」离线（注册端口 9301 无响应）[\s\S]*cdpa\.mjs launch obs/,
   );
 });
