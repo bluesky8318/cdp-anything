@@ -1,0 +1,184 @@
+# Windows 真机验证手册
+
+给在**真实 Windows 环境**里执行的 agent（或人）：按层执行、如实记录、以 GitHub issue 反馈结果。每一步的「预期」都是验收口径——不符就是发现，原样上报，不要修饰、不要猜原因。
+
+## 背景
+
+本项目的单测已在 CI 的 Windows runner 上全部通过，但**从未在真实 Windows 桌面环境跑过**：launch 的请退流程、`tasklist` 实例检测、apps 三态、路径解析，目前都只有单测背书；全部真机验证（launch / attach / detach / doctor）都是在 macOS 上做的。本手册用来补上这块，验证结论将用于：修 bug、给 pattern 补 win 平台的 binary 候选、更新 README 的平台验证状态。
+
+## 环境要求
+
+- Windows 10 / 11 x64，物理机或虚拟机均可（报告里注明哪种）
+- Node.js ≥ 22（`node --version` 确认）
+- git（PowerShell 可用）
+- 一个 Chromium 内核浏览器：Chrome 或 Edge（系统里已装即可）
+- 可选：一个可以牺牲的 Electron 应用（只做第 3.5 层；没有就跳过）
+
+## 第 0 步 · 取代码
+
+```powershell
+git clone https://github.com/bluesky8318/cdp-anything.git
+cd cdp-anything
+node --version
+```
+
+记录：Node 版本、Windows 版本（`winver`）。
+
+## 第 1 层 · 单测（不碰任何真 app）
+
+```powershell
+node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'
+```
+
+预期：fail = 0（与 CI 一致的全部通过）。记录：末尾的 pass / fail 汇总行原文。有失败时把失败用例名与完整断言输出贴进报告。
+
+## 第 2 层 · 未装 web-access 的 fail-loudly 行为
+
+web-access 是强依赖，本层刻意**不装**它，验证缺依赖时的表现：
+
+```powershell
+node scripts/cdpa.mjs apps
+node scripts/cdpa.mjs use chrome
+node scripts/cdpa.mjs eval 'document.title'
+node scripts/check-deps.mjs
+echo $LASTEXITCODE
+```
+
+预期：每条 exit 2，并打印 web-access 安装指引。任何一条 exit 0 或静默通过都是 bug。记录：每条的 exit code 与文案原文。
+
+## 第 3 层 · 真 Chromium 直连冒烟（核心）
+
+浏览器按 `attach_only` 语义由人手动带调试参数启动，cdpa 不代启。
+
+### 3.1 手动启动带调试口的 Chrome
+
+先**完全退出** Chrome（含后台进程，任务管理器确认没有 chrome.exe），否则调试参数不生效（会被已有的实例吃掉）：
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9330
+```
+
+路径按实际安装位置调整（Edge 通常是 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`）。记录：窗口是否正常打开、用的什么浏览器与版本。
+
+### 3.2 attach 与基本操作
+
+```powershell
+node scripts/cdpa.mjs attach 9330
+node scripts/cdpa.mjs targets
+node scripts/cdpa.mjs eval 'document.title'
+node scripts/cdpa.mjs screenshot -o "$env:TEMP\cdpa-win.png"
+```
+
+预期：targets 列出标签页；eval 返回标题；截图文件生成。记录每条输出原文与 exit code。
+
+### 3.3 detach 纯解绑（本迭代的新语义）
+
+```powershell
+node scripts/cdpa.mjs detach
+```
+
+验证三点，逐一记录：
+
+1. Chrome 进程还在（任务管理器有 chrome.exe）、窗口没有被关；
+2. 调试口还在监听：`Test-NetConnection -ComputerName 127.0.0.1 -Port 9330` → `TcpTestSucceeded : True`（重跑 3.2 的 attach + eval 也应成功）；
+3. 留痕生效：`%USERPROFILE%\.cdp-anything\session.json` 不再有活动会话，`%USERPROFILE%\.cdp-anything\sessions.jsonl` 里能找到 attach 与 detach 的事件行。
+
+### 3.4 apps 三态
+
+写一个只属于本机的测试 pattern（用户配置目录，不动仓库）：
+
+```powershell
+mkdir "$env:USERPROFILE\.cdp-anything\patterns" -Force
+```
+
+新建 `%USERPROFILE%\.cdp-anything\patterns\app_winprobe.md`：
+
+````markdown
+---
+app: winprobe
+port: 9330
+verified_app_version: test
+updated: <今天日期>
+binary:
+  win:
+    - C:/Program Files/Google/Chrome/Application/chrome.exe
+targets_topology: |
+  手动带调试口启动的 Chrome，一个标签页一个 page
+---
+
+## 检查点
+
+### 在线
+
+```check
+name: 页面可求值
+eval: 1 + 1
+expect: 2
+```
+````
+
+然后：
+
+```powershell
+node scripts/cdpa.mjs register winprobe --port 9330
+node scripts/cdpa.mjs use winprobe
+node scripts/cdpa.mjs doctor winprobe
+node scripts/cdpa.mjs apps
+```
+
+预期：doctor 输出 `1/1 passed`；`apps` 里 winprobe 显示 **●**（在线）。接着验证另外两态：
+
+- **○ 已安装未运行**：完全退出 Chrome（进程没了、9330 不监听）后再 `apps` → winprobe 显示 ○；
+- **✗ 未安装**：把 pattern 里 binary 的路径改成一个不存在的（如 `C:/not-exist/chrome.exe`）再 `apps` → winprobe 显示 ✗。
+
+记录：三态各自的整行输出原文。
+
+### 3.5（可选）launch 的确认与请退
+
+只对**可以牺牲**的应用做（launch 会完全退出它再带调试参数重启；别用有未保存数据的 app）：
+
+```powershell
+node scripts/cdpa.mjs launch <app>
+```
+
+重点记录：确认文案是否点名受影响的应用（与 launch_env，如有）；已运行的旧实例是否真的被请退；新实例是否带调试口起来；Windows 上的请退方式与输出（darwin 走 Apple Event，Windows 路径正是要验证的点）。
+
+## 第 4 层（可选）· web-access 在 Windows 上
+
+```powershell
+npx skills add eze-is/web-access
+node scripts/check-deps.mjs
+node scripts/cdpa.mjs apps
+```
+
+web-access 未声明支持 Windows：装不上、装上但运行受阻，都**不算验证失败**——把现象原样记进报告（这正是需要的数据）。装成功了就按 web-access 的文档配置浏览器身份，再跑 `apps` / `use chrome` 并记录。
+
+## 已知边界（遇到了不是 bug）
+
+- `transport: pipe`（Figma 用）在 Windows 上直接报错不支持——属预期，记录文案即可；
+- 仓库内置 8 个桌面 app pattern 的 binary 候选**只有 darwin**（win/linux 路径没在真机验证过，按「pattern 只写验证过的事实」暂不写入）——Windows 上 `apps` 把它们显示为未安装，不是 bug；
+- detach 之后调试实例会一直常驻（这是设计语义）：验证完想收尾，就手动完全退出相应应用。
+
+## 反馈方式
+
+全部做完（或中途受阻）后，到 https://github.com/bluesky8318/cdp-anything/issues 提一个 issue：
+
+- 标题：`[win-verify] Windows 真机验证报告`；
+- 正文小节：
+  1. **环境**——Windows 版本、Node 版本、物理机还是虚拟机、用的哪个浏览器及其版本；
+  2. **逐层结果**——第 1–4 层各一段：执行了哪些命令、exit code、pass/fail 汇总行原文；
+  3. **异常与意外**——与「预期」不符的输出原文照贴；不确定的标「未确定」，不要下结论；
+  4. **win 路径清单**——机器上实际验证过的可执行文件路径（Chrome / Edge / 你测试的 Electron 应用），供之后补进 pattern 候选；
+- 脱敏（必须）：不得出现 Windows 用户名、家目录完整路径（写成 `C:\Users\<user>`）、账号、token、浏览器里的敏感标题；附截图前先检查。
+
+## 判定口径
+
+| 层 | 通过标准 |
+|---|---|
+| 1 单测 | fail = 0 |
+| 2 fail-loudly | 每条 exit 2 + 安装指引文案 |
+| 3 冒烟 | 3.2 四条命令正常；3.3 三点成立；3.4 三态齐全且 doctor 全绿 |
+| 3.5 launch | 无硬性标准，完整记录即可 |
+| 4 web-access | 无硬性标准，记录即可 |
+
+受阻也算有效产出：做到哪一层、卡在什么输出，如实写进 issue 就是完整报告。

@@ -70,6 +70,12 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 已知不支持：小米互联服务（超级小爱，`com.xiaomi.hyperConnect`）——4.0.5 的打包版拒绝调试参数与调试管道，没有环境变量例外（2026-12-24 读它的主进程代码确认）。登记在 `patterns/registry.json` 的 `unsupported`：`cdpa.mjs apps` 会列出，`cdpa.mjs use` 直接报「不支持 CDP」。
 
+### 平台验证状态
+
+- **darwin（macOS）**：上表全部真机验证过（「验证版本」即真机版本）。
+- **linux**：CI（ubuntu runner）跑通全部单测；真实桌面环境未验。
+- **windows**：CI（windows runner）跑通全部单测；**真实桌面环境未验**——launch 请退、`tasklist` 实例检测、apps 三态、路径解析目前只有单测背书。且 8 个桌面 app 的 binary 候选只有 darwin（win/linux 路径没在真机验证过，按「pattern 只写验证过的事实」暂不写入），在 Windows 上 `apps` 会把它们显示为未安装。请在真实 Windows 环境按 [docs/windows-verification.md](docs/windows-verification.md) 验证，结果以 issue 反馈。
+
 ## 目录
 
 | 位置 | 内容 |
@@ -87,7 +93,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | `patterns/` | 内置 pattern（`app_<app>.md`、`site_<domain>.md`）与 `registry.json`；现有：`chrome`（浏览器型）、`xiaodouya`（小豆芽）、`micloud`（小米云服务）、`doubao`（豆包）、`zcode`、`workbuddy-ai`、`workbuddy`、`figma` |
 | `references/` | 按需加载：命令速查、生命周期、pattern 纪律、discover 清单、故障排查 |
 | `templates/` | 新 pattern 骨架 |
-| `docs/` | pattern 规范、安全说明、架构决策记录（ADR） |
+| `docs/` | pattern 规范、安全说明、架构决策记录（ADR）、Windows 真机验证手册 |
 | `tests/` | 单测：`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` |
 
 配置目录 `~/.cdp-anything/`：`registry.json`（用户注册表）、`session.json`（当前会话）、`patterns/`（本地 pattern，同名优先于内置）、`discover/`（采集草稿）、`pipe-<app>.log`（管道桥接进程的日志）。`CDPA_HOME` 可整体换位置。
@@ -115,6 +121,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [docs/adr/0001-routing-proxy-vs-direct.md](docs/adr/0001-routing-proxy-vs-direct.md) —— 路由形态选型（常驻 proxy vs 直连）、浏览器注册制、对 web-access 的依赖说明
 - [docs/adr/0002-debug-pipe-bridge-and-wake.md](docs/adr/0002-debug-pipe-bridge-and-wake.md) —— 调试管道桥接（transport: pipe）、默认 target 的过滤 / 决胜规则、wake
 - [docs/adr/0003-cdp-only-and-launch-env.md](docs/adr/0003-cdp-only-and-launch-env.md) —— 只走 CDP（打不开调试口就登记为不支持，不换通道）、pattern 的 `launch_env`
+- [docs/windows-verification.md](docs/windows-verification.md) —— Windows 真机验证手册：按层执行、以 issue 反馈结果
 - [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：所有改动（包括维护者）都经 PR 合入 `main`、CI 通过才合并；pattern PR 须附真机 doctor 全绿输出
 - [CHANGELOG.md](CHANGELOG.md) —— 每个版本改了什么
 

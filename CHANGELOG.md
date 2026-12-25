@@ -16,6 +16,7 @@
 - **`cdpa.mjs apps` 三态**：● 可连接 / ○ 已安装未运行 / ✗ 未安装（按 pattern 里 binary 候选路径的存在性检查，一套逻辑三平台通用；注册表旧路径失效时以当下为准）。`resolve` 报错同步区分「未安装」（没有候选可执行文件）与「离线」（装了但调试口无响应）。
 - **Windows 实例检测**：`findRunningInstances` 在 win32 用 `tasklist` 按映像名找——「已运行但没开调试口 → 先确认再退再开」的流程此前在 Windows 上失效（检测恒返回空）。
 - **CI 三平台 matrix**：ubuntu / macos / windows 都跑单测（测试里的临时目录改用 `os.tmpdir()`，不再写死 `/tmp`）。
+- **Windows 真机验证手册与平台验证状态标注**：`docs/windows-verification.md`（供在真实 Windows 环境逐层执行、按 issue 反馈结果）；README 新增「平台验证状态」——真机验证仅 darwin，linux / windows 目前只有 CI 单测背书；桌面 app pattern 的 binary 候选暂只有 darwin。
 
 ## [0.5.0] - 2026-12-25
 
