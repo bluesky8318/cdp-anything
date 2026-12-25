@@ -1,6 +1,6 @@
 # ADR-0005 浏览器后端的 provider：本机有 web-access 或 pp-ai-cli 哪个就用哪个
 
-- 状态：**提议**（2026-12-25，随实现 PR 一起交用户裁定；PR 合并即视为采纳，被否决则本文件改为「已否决」并记录理由）
+- 状态：**已采纳**（2026-12-25 用户裁定，裁决见文末）
 - 日期：2026-12-25
 - 关联迭代点：[issue #10](https://github.com/bluesky8318/cdp-anything/issues/10)（Windows 首轮真机验证报告）的 F3
 - 影响范围：`scripts/browser.mjs`（provider 的发现与拉起）、`scripts/check-deps.mjs`、`scripts/resolve.mjs`、`scripts/cdpa.mjs`（exit 码与 `apps` 提示）；AGENTS.md 铁律 1；SKILL.md / README / troubleshooting / windows-verification / pattern-spec / security-notes / SECURITY.md；ADR-0001 的依赖口径
@@ -49,13 +49,13 @@ Windows 首轮真机验证（issue #10，2026-12-25）暴露了问题：那台�
 
 来自 issue #10 的提案，理由是 Windows 上 web-access 未声明支持、pp-ai-cli 已验证可用。这个顺序**只在 proxy 没在跑、且两个都装了的机器上才有区别**；其余情况（只装了一个，或 proxy 已连接）结果与顺序无关。所以它不值得加一个配置项，留成一行常量。
 
-这是本 ADR 最需要用户确认的一处：如果希望公开可装的 web-access 优先，把 `PROVIDER_ORDER` 调个个即可；`tests/runtime/browser.test.mjs` 有一条用例守着这个顺序，改了要一起改。
+用户 2026-12-25 确认维持这个顺序。如果以后希望公开可装的 web-access 优先，把 `PROVIDER_ORDER` 调个个即可；`tests/runtime/browser.test.mjs` 有一条用例守着这个顺序，改了要一起改。
 
 ## 影响
 
 - 行为变化：没装 web-access 的机器上，桌面 app 的命令从「全部 exit 2」变成照常工作。已装 web-access 的机器没有变化（仍是它提供 proxy）。
 - 文档同步：AGENTS.md 铁律 1 与结构速览、SKILL.md「浏览器后端与它的 provider」、README 依赖段与目录表、CONTRIBUTING.md、references/troubleshooting.md（exit 2 / exit 1 两行）、docs/windows-verification.md（第 2 层、第 4 层、判定表）、docs/pattern-spec.md、docs/security-notes.md、SECURITY.md、patterns/app_chrome.md、ADR-0001 的修订注记。
-- 测试：全量 221/221。`tests/runtime/browser-dep.test.mjs` 7 条覆盖无 provider / 只有 web-access / 两个都有；`tests/runtime/browser.test.mjs` 新增 provider 发现、选用、拉起命令、缺依赖错误 6 条；`tests/runtime/resolve.test.mjs` 新增 2 条。
+- 测试：全量单测全绿（叠到 develop 上重放后 229/229）。`tests/runtime/browser-dep.test.mjs` 7 条覆盖无 provider / 只有 web-access / 两个都有；`tests/runtime/browser.test.mjs` 新增 provider 发现、选用、拉起命令、缺依赖错误 6 条；`tests/runtime/resolve.test.mjs` 新增 2 条。
 
 ## 未验证
 
@@ -63,8 +63,8 @@ Windows 首轮真机验证（issue #10，2026-12-25）暴露了问题：那台�
 - 两个 provider 都装了的机器上「pp-ai-cli 优先」的真实拉起：没有真机验证过（单测覆盖了选择逻辑）。
 - web-access 在 Windows 上：未声明支持，首轮验证没有把它装成功。
 
-## 待用户拍板
+## 用户裁决（2026-12-25）
 
-1. 是否采纳本方案，替代 ADR-0001 的「web-access 是所有命令的前置条件」。
-2. provider 顺序：pp-ai-cli 在前（现状），还是 web-access 在前。
-3. 接受「pp-ai-cli 未在 macOS 复验」作为已知边界，还是要求先在本机装一个验证。
+1. 采纳：替代 ADR-0001 的「web-access 是所有命令的前置条件」。
+2. provider 顺序维持 pp-ai-cli 在前。
+3. 「pp-ai-cli 未在 macOS 复验」接受为已知边界，不要求先在本机装一个验证——上面「未验证」一节原样保留，用到 pp-ai-cli 的机器出问题时按它排查。
