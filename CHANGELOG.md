@@ -7,6 +7,7 @@
 ### 变更
 
 - **移除 Windows 真机验证手册**（`docs/windows-verification.md`）：首轮真机验证 [#10](https://github.com/bluesky8318/cdp-anything/issues/10) 的反馈表明它已过时，不再维护。Windows 上哪些验证过、哪些没有，见 README 的「平台验证状态」与该 issue。
+- **CI 对 macOS 排队超时自动重试**：GitHub 托管的 macOS runner 排不上机器时，那一项会排队满 15 分钟被平台取消（一步没执行），以前整个检查就红了、只能人工重跑。现在三平台单测矩阵最多跑三轮——有哪一项没跑完（被取消，或排不上 runner 被平台放弃）就整套重排，有一轮整套通过就算通过；真实失败不重试（不掩盖偶发失败），手动取消整个 run 也不再排重试。
 
 ## [1.0.0] - 2026-12-26
 
