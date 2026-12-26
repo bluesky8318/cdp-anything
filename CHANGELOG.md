@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- **移除 Windows 真机验证手册**（`docs/windows-verification.md`）：首轮真机验证 [#10](https://github.com/bluesky8318/cdp-anything/issues/10) 的反馈表明它已过时，不再维护。Windows 上哪些验证过、哪些没有，见 README 的「平台验证状态」与该 issue。
+
 ## [1.0.0] - 2026-12-26
 
 ### 变更（破坏性）
