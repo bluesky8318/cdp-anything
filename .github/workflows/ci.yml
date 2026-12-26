@@ -6,12 +6,15 @@ on:
 
 # 单测矩阵最多跑三轮（test-matrix → test-retry-1 → test-retry-2），聚合检查 test 只看「有没有一轮整套通过」。
 # 起因：GitHub 托管的 macOS runner 紧张时，macos-latest 那一项会一直排队，排满 15 分钟被平台取消（一步都没执行）；
-# ubuntu / windows 两项正常通过，整个检查却是红的，只能人工重跑——2026-12-25 夜里 7 次运行中了 4 次。
-# macOS 排不排得上是平台侧的事，仓库里能做的只有重试。下面三条都在分支上真跑验证过（2026-12-26）：
-#   - 矩阵里有一项被取消、其余项通过时，needs.<job>.result 是 cancelled，failure() 与 cancelled() 都是假
-#     （被取消的只是那一个 job，整个 run 没有；验证办法是给一项加 timeout-minutes 让它超时，结论同样是 cancelled）。
-#   - 所以重试的条件写「result == cancelled」：只有「有哪一项被取消」才重排。真实失败（failure）不重试，
-#     免得偶发失败被重试掩盖。再加 !cancelled()：手动取消整个 run 之后不再排重试。
+# ubuntu / windows 两项正常通过，整个检查却是红的，只能人工重跑——2026-12-25 夜里 7 次运行中了 4 次，2026-12-26 合并这项改动之前又中一次。
+# macOS 排不排得上是平台侧的事，仓库里能做的只有重试。下面几条都在分支上真跑验证过（2026-12-26）：
+#   - 矩阵里有一项没跑完、其余项通过时，failure() 与 cancelled() 都是假（没跑完的只是那一个 job，整个 run 没有），
+#     写了 always() && !cancelled() 的 job 照常跑。验证办法：给一项加 timeout-minutes 让它超时。
+#   - 「没跑完」时 needs.<job>.result 有两种取值，实验里只出得来一种：加 timeout-minutes 超时 → cancelled；
+#     真实排队超时（那一项排队满 15 分钟被平台放弃，job 结论在 API 里显示 cancelled）→ abandoned
+#     （run 51926086237，聚合 job 打印的「首轮：abandoned」）。第一版条件只认 cancelled，真实场景里重试一次都没排上。
+#   - 所以重试条件不写白名单，写「这一轮既不是 success 也不是 failure」：没见过的取值也按「没跑完」处理。
+#     真实失败（failure）不重试，免得偶发失败被重试掩盖。再加 !cancelled()：手动取消整个 run 之后不再排重试。
 #   - 重试的是整套矩阵而不是只重跑 macOS：「某一轮整套通过」才是明确的放行标准，不会把 ubuntu / windows 的失败带过去。
 jobs:
   # 首轮。步骤只有一份，在 .github/actions/unit-tests（与下面的重试共用）
@@ -26,10 +29,10 @@ jobs:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/unit-tests
 
-  # 重试 1：首轮有哪一项被取消（通常是 macOS 排队超时）就把整套矩阵再来一遍
+  # 重试 1：首轮没跑完——有哪一项既没通过也没真实失败（被取消，或排队超时被平台放弃，通常是 macOS）——就把整套矩阵再来一遍
   test-retry-1:
     needs: test-matrix
-    if: always() && !cancelled() && needs.test-matrix.result == 'cancelled'
+    if: always() && !cancelled() && needs.test-matrix.result != 'success' && needs.test-matrix.result != 'failure'
     strategy:
       fail-fast: false
       matrix:
@@ -39,11 +42,11 @@ jobs:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/unit-tests
 
-  # 重试 2：首轮与重试 1 都还是被取消（result 都还是 cancelled）才再排一轮；重试 1 真实失败就到此为止。
-  # 必须同时看首轮：重试 1 因首轮通过而被跳过时，它的 result 是 skipped——只看它会误判成「没过」，白白多跑一轮。
+  # 重试 2：首轮与重试 1 都没跑完（都不是 success 也不是 failure）才再排一轮；重试 1 真实失败就到此为止。
+  # 必须同时看首轮：重试 1 因首轮通过而被跳过时，它的 result 是 skipped——只看它会误判成「没跑完」，白白多跑一轮。
   test-retry-2:
     needs: [test-matrix, test-retry-1]
-    if: always() && !cancelled() && needs.test-matrix.result == 'cancelled' && needs['test-retry-1'].result == 'cancelled'
+    if: always() && !cancelled() && needs.test-matrix.result != 'success' && needs.test-matrix.result != 'failure' && needs['test-retry-1'].result != 'success' && needs['test-retry-1'].result != 'failure'
     strategy:
       fail-fast: false
       matrix:
@@ -75,7 +78,7 @@ jobs:
           if [ "$FIRST" = failure ] || [ "$RETRY1" = failure ] || [ "$RETRY2" = failure ]; then
             echo '::error::单测有真实失败：看上面哪一轮是 failure，报错在对应的 test-matrix / test-retry-* (平台) 日志里。真实失败不重试。'
           else
-            echo '::error::三轮都没跑完：每一轮都有某一项被取消（macOS runner 排不上机器时，那一项一步没执行、15 分钟被平台取消）。稍后重跑本次 run。'
+            echo '::error::三轮都没跑完：每一轮都有某一项没拿到 runner（macOS runner 排不上机器时，那一项排队满 15 分钟被平台放弃，result 是 abandoned；被取消的是 cancelled）。稍后重跑本次 run。'
           fi
           exit 1
 
