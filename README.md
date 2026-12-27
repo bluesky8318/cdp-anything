@@ -82,7 +82,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 
 - **darwin（macOS）**：上表全部真机验证过（「验证版本」即真机版本）。
 - **linux**：CI（ubuntu runner）跑通全部单测；真实桌面环境未验。
-- **windows**：**首轮真机验证已通过**（2026-12-25，Windows 11 专业版 x64 + Node 26.15.1；完整报告见 [issue #10](https://github.com/bluesky8318/cdp-anything/issues/10)，结论与复验口径见 [docs/windows-verification.md](docs/windows-verification.md)）：单测 fail = 0；Edge 隔离实例（`--user-data-dir` 指到临时目录）带 `--remote-debugging-port` 启动后 attach → targets → eval → screenshot → detach（纯解绑）全流程；`apps` 三态；launch 的确认 / 请退重启（`tasklist` 实例检测，含中文 exe 名）/ 冷启动 / 在线复用 / 端口顺延 / `launch_env` 注入——请退重启这一步是在假 CDP exe 上验证的（与真实 app 同一条代码路径），真实 Electron 应用的请退重启未验；`transport: pipe` 在 Windows 上直接拒绝（只支持 macOS / Linux）。内置 app 里只有 `doubao`（2.41.16）在 Windows 上跑过 CDP 操作（doctor 5/5）；`xiaodouya`（4.1.47）与 `workbuddy`（5.14.1）只验证到安装路径（win 候选已按真机实测写入 pattern）；其余 5 个桌面 app 在那台机器上没装，仍没有 win 候选。
+- **windows**：**首轮真机验证已通过**（2026-12-25，Windows 11 专业版 x64 + Node 26.15.1；完整报告见 [issue #10](https://github.com/bluesky8318/cdp-anything/issues/10)）：单测 fail = 0；Edge 隔离实例（`--user-data-dir` 指到临时目录）带 `--remote-debugging-port` 启动后 attach → targets → eval → screenshot → detach（纯解绑）全流程；`apps` 三态；launch 的确认 / 请退重启（`tasklist` 实例检测，含中文 exe 名）/ 冷启动 / 在线复用 / 端口顺延 / `launch_env` 注入——请退重启这一步是在假 CDP exe 上验证的（与真实 app 同一条代码路径），真实 Electron 应用的请退重启未验；`transport: pipe` 在 Windows 上直接拒绝（只支持 macOS / Linux）。内置 app 里只有 `doubao`（2.41.16）在 Windows 上跑过 CDP 操作（doctor 5/5）；`xiaodouya`（4.1.47）与 `workbuddy`（5.14.1）只验证到安装路径（win 候选已按真机实测写入 pattern）；其余 5 个桌面 app 在那台机器上没装，仍没有 win 候选。
 
 ## 目录
 
@@ -101,7 +101,7 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 | `patterns/` | 内置 pattern（`app_<app>.md`、`site_<domain>.md`）与 `registry.json`；现有：`chrome`（浏览器型）、`xiaodouya`（小豆芽）、`micloud`（小米云服务）、`doubao`（豆包）、`zcode`、`workbuddy-ai`、`workbuddy`、`figma` |
 | `references/` | 按需加载：命令速查、生命周期、pattern 纪律、discover 清单、故障排查 |
 | `templates/` | 新 pattern 骨架 |
-| `docs/` | pattern 规范、安全说明、架构决策记录（ADR）、Windows 真机验证手册 |
+| `docs/` | pattern 规范、安全说明、架构决策记录（ADR） |
 | `tests/` | 单测：`node --test 'tests/runtime/*.test.mjs' 'tests/patterns/*.test.mjs'` |
 
 配置目录 `~/.cdp-anything/`：`registry.json`（用户注册表）、`session.json`（当前会话）、`patterns/`（本地 pattern，同名优先于内置）、`discover/`（采集草稿）、`pipe-<app>.log`（管道桥接进程的日志）。`CDPA_HOME` 可整体换位置。
@@ -131,7 +131,6 @@ cdpa.mjs eval --app chrome --target <id|url|title> 'document.title'
 - [docs/adr/0003-cdp-only-and-launch-env.md](docs/adr/0003-cdp-only-and-launch-env.md) —— 只走 CDP（打不开调试口就登记为不支持，不换通道）、pattern 的 `launch_env`
 - [docs/adr/0004-release-process-main-develop.md](docs/adr/0004-release-process-main-develop.md) —— 发布流程：main 只收发版、功能走 develop、合并须经用户批准、自动打 tag 与回合
 - [docs/adr/0005-browser-backend-provider.md](docs/adr/0005-browser-backend-provider.md) —— 浏览器后端的 provider：proxy 由 web-access 或 pp-ai-cli 哪个提供都行，桌面 app 的命令不依赖
-- [docs/windows-verification.md](docs/windows-verification.md) —— Windows 真机验证手册：按层执行、以 issue 反馈结果
 - [CONTRIBUTING.md](CONTRIBUTING.md) —— 贡献指南：功能改动经 PR 进 `develop`，`main` 只收发版；合并须经维护者批准；pattern PR 须附真机 doctor 全绿输出
 - [CHANGELOG.md](CHANGELOG.md) —— 每个版本改了什么
 

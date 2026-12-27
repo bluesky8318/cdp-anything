@@ -2,10 +2,11 @@
 // 「合进 main」与「打 tag」是同一次发版的前后两半，由自动化连起来，中间没有需要人记得做的步骤。
 // 幂等：HEAD 已有 tag 就结束；版本号对应的 tag 落在别的提交上则报错——main 被非发版改动移动了，要人工处理。
 // 回合（main → develop）不在这里做：见 CONTRIBUTING.md 的「发版与回合」。
+// 正文取 CHANGELOG 对应小节，其中指向仓库内文件的相对链接改写成指向这个 tag 的完整网址（absolutizeLinks）。
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { extractChangelogSection, parseVersion } from './release-lib.mjs';
+import { absolutizeLinks, extractChangelogSection, parseVersion } from './release-lib.mjs';
 
 function git(...args) {
   try {
@@ -29,7 +30,8 @@ if (!repo || !sha) fail('只在 GitHub Actions 的 push 事件里运行（缺 GI
 const version = parseVersion(git('show', `${sha}:scripts/version.mjs`).out);
 if (!version) fail(`${sha.slice(0, 7)} 的 scripts/version.mjs 里读不到版本号`);
 const tag = `v${version.raw}`;
-const notes = extractChangelogSection(git('show', `${sha}:CHANGELOG.md`).out, version);
+// release 页面没有「当前目录」，CHANGELOG 里的相对链接不改就是坏链（v1.0.0 的两条是手工修的）
+const notes = absolutizeLinks(extractChangelogSection(git('show', `${sha}:CHANGELOG.md`).out, version), { repository: repo, ref: tag });
 if (!notes) {
   fail(`${sha.slice(0, 7)} 的 CHANGELOG.md 里没有「## [${version.raw}]」小节，拒绝打 tag：main 上有没走发版流程的提交。开一个 release/* 或 hotfix/* 的 PR 到 main，补上版本号与 CHANGELOG。`);
 }

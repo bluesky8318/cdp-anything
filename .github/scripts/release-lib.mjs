@@ -39,6 +39,62 @@ export function extractChangelogSection(text, version) {
   return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim();
 }
 
+// release 正文里指向仓库内文件的相对链接（docs/…、README.md#…）在 release 页面上是坏的：release 没有「当前目录」，
+// 浏览器会把它们解析到 github.com/<owner>/<repo>/releases/download/… 下面。这里改成指向这次 tag 的完整网址，点开就是发版时的那份文件。
+//   改的只有 Markdown 的链接目标：行内链接与图片 [文字](目标)（可带 "标题"），以及行首的引用式定义 [标签]: 目标。
+//   不动的：已经是完整网址的（http: https: 等）、mailto:、页内锚点（#…）、协议相对（//…）；目标带空格或用 <…> 包起来的也不动；
+//   代码一律不动——行内代码（反引号，按行配对）与围栏代码块（``` 或 ~~~）里的原样保留：CHANGELOG 常拿 `[文字](目标)` 举例说明
+//   「改写前长什么样」，把例子也改成完整网址，那句话就自相矛盾了。
+//   repository 是 GITHUB_REPOSITORY（owner/name），ref 是 tag 名——缺哪个都报错：宁可这次发版失败，不发出坏链接。
+export function absolutizeLinks(text, { repository, ref } = {}) {
+  if (!repository || !ref) throw new TypeError('absolutizeLinks 需要 repository（owner/name）与 ref（tag 名）');
+  const base = `https://github.com/${repository}/blob/${ref}/`;
+  const resolve = (target) => (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target) ? target : base + target.replace(/^\.\//, '').replace(/^\/+/, ''));
+  const inline = (s) => s.replace(/(!?\[[^\]]*\])\(([^)\s]+)(\s+"[^"]*")?\)/g, (_, label, target, title = '') => `${label}(${resolve(target)}${title})`);
+  const definition = (s) => s.replace(/^(\[[^\]]+\]:[ \t]*)(\S+)/, (_, head, target) => head + resolve(target));
+  let fence = null; // 所在围栏代码块的起始串（``` 或 ~~~）；null = 不在围栏里
+  return String(text ?? '')
+    .split(/(?<=\n)/) // 每段连着自己的换行符，拼回去与原文逐字一致
+    .map((line) => {
+      const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? null;
+      if (fence) {
+        // 闭合围栏：同一种字符、不短于起始串、后面只有空白
+        if (mark && mark[0] === fence[0] && mark.length >= fence.length && /^ {0,3}[`~]+[ \t]*\r?\n?$/.test(line)) fence = null;
+        return line;
+      }
+      if (mark) {
+        fence = mark;
+        return line;
+      }
+      // 只有行首那一段才可能是引用式定义（[标签]: 目标 只在行首才算）
+      return splitInlineCode(line).map((seg, i) => (seg.code ? seg.text : i === 0 ? definition(inline(seg.text)) : inline(seg.text))).join('');
+    })
+    .join('');
+}
+
+// 一行切成行内代码与非代码片段。按 CommonMark 配对：闭合的反引号串必须与开启的一样长，别的长度的反引号串算内容；
+// 到行尾没闭合的，后面全当代码（不改）——比当成普通文字更安全
+function splitInlineCode(line) {
+  const segments = [];
+  let open = 0; // 开启中的反引号串长度；0 = 不在行内代码里
+  let buf = '';
+  for (const token of String(line).split(/(`+)/)) {
+    if (/^`+$/.test(token) && open === 0) {
+      if (buf) segments.push({ code: false, text: buf });
+      open = token.length;
+      buf = token;
+    } else if (/^`+$/.test(token) && token.length === open) {
+      segments.push({ code: true, text: buf + token });
+      open = 0;
+      buf = '';
+    } else {
+      buf += token;
+    }
+  }
+  if (buf) segments.push({ code: open > 0, text: buf });
+  return segments;
+}
+
 // 发版来源：main 只接受这三类分支的 PR。GitHub 的规则集没有「限制 PR 来源分支」这条规则，由 release-guard 判
 export const RELEASE_SOURCE_RE = /^(?:develop|release\/.+|hotfix\/.+)$/;
 

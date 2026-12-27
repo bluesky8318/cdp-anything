@@ -46,7 +46,7 @@
 
 1. `release-guard`（PR 到 main 的必需检查）核对：来源分支是 develop / release/* / hotfix/*；main 已是来源分支的祖先（上一轮回合做过）；版本号高于 main；CHANGELOG 有这一版；tag 不存在。
 2. 用户在真机验收发版 PR 的代码，批准，决定谁点合并。
-3. 合并（squash）。`release.yml` 在 main 的新提交上打附注 tag、建 GitHub release。main 与最新 tag 一致，`git describe --tags main` 精确等于版本号。
+3. 合并（squash）。`release.yml` 在 main 的新提交上打附注 tag、建 GitHub release（正文取 CHANGELOG 对应小节；小节里指向仓库内文件的相对链接改写成指向该 tag 的完整网址——release 页面没有「当前目录」，不改就是坏链；2026-12-26 补）。main 与最新 tag 一致，`git describe --tags main` 精确等于版本号。
 4. 回合：从 develop 切分支，`git merge --no-ff origin/main`，提 PR 到 develop，用 merge commit 合并。
 
 **为什么先合并后打 tag**：tag 必须指向 main 的 HEAD，二者才是同一个提交。GitHub 的三个合并按钮都会生成新提交——文档对 rebase and merge 的说明是「Always updates the committer information and creates new commit SHAs」，squash 与 merge commit 同理，没有保留 SHA 的 fast-forward。tag 先打在 develop 的提交上，合并后 main 的 HEAD 就不是它。nvie 的顺序也是「merged back into master somehow and then tagged with a release number」。来源记在 tag 说明里（分支、head 提交、PR 编号）。
