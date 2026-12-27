@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-27
+
 ### 变更
 
 - **移除 Windows 真机验证手册**（`docs/windows-verification.md`）：首轮真机验证 [#10](https://github.com/bluesky8318/cdp-anything/issues/10) 的反馈表明它已过时，不再维护。Windows 上哪些验证过、哪些没有，见 README 的「平台验证状态」与该 issue。
@@ -114,7 +116,8 @@
 
 0.1.0 是最初的 npm 包形态（注册表、端口分配、smart launch），已被 0.2.0 取代。
 
-[Unreleased]: https://github.com/bluesky8318/cdp-anything/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/bluesky8318/cdp-anything/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/bluesky8318/cdp-anything/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/bluesky8318/cdp-anything/compare/v0.3.0...v0.4.0
