@@ -125,6 +125,62 @@ test('absolutizeLinks：接到发版链路上——CHANGELOG 小节抽取后整�
   assert.equal(absolutizeLinks(extractChangelogSection(changelog, v('0.7.0')), { repository: 'o/r', ref: 'v0.7.0' }), '### 变更\n\n- 流程见 [ADR-0004](https://github.com/o/r/blob/v0.7.0/docs/adr/0004-release-process-main-develop.md)。');
 });
 
+test('absolutizeLinks：行内代码里的不动，同一行代码外面的照改', () => {
+  const src = '- 把 CHANGELOG 小节里指向仓库内文件的相对链接（如 `[ADR-0004](docs/adr/…)`）改写成完整网址，口径见 [ADR-0004](docs/adr/0004-x.md)。';
+  assert.equal(
+    absolutizeLinks(src, { repository: 'o/r', ref: 'v1.0.0' }),
+    '- 把 CHANGELOG 小节里指向仓库内文件的相对链接（如 `[ADR-0004](docs/adr/…)`）改写成完整网址，口径见 [ADR-0004](https://github.com/o/r/blob/v1.0.0/docs/adr/0004-x.md)。',
+  );
+});
+
+test('absolutizeLinks：行内代码按 CommonMark 配对——双反引号里的单反引号算内容，没闭合的到行尾都不动', () => {
+  const src = [
+    '- ``a `[x](docs/a.md)` b``，而 [y](docs/b.md) 在代码外',
+    '- 没闭合的 `[z](docs/c.md) 到行尾 [w](docs/d.md)',
+    '- 下一行照常 [v](docs/e.md)',
+  ].join('\n');
+  const want = [
+    '- ``a `[x](docs/a.md)` b``，而 [y](https://github.com/o/r/blob/v1.0.0/docs/b.md) 在代码外',
+    '- 没闭合的 `[z](docs/c.md) 到行尾 [w](docs/d.md)',
+    '- 下一行照常 [v](https://github.com/o/r/blob/v1.0.0/docs/e.md)',
+  ].join('\n');
+  assert.equal(absolutizeLinks(src, { repository: 'o/r', ref: 'v1.0.0' }), want);
+});
+
+test('absolutizeLinks：引用式定义只在行首才算——行首是代码的不动，代码后面的照改', () => {
+  const src = '`[标签]`: docs/t.md，而 [u](docs/u.md) 照改\n[adr4]: docs/adr/0004-x.md';
+  assert.equal(absolutizeLinks(src, { repository: 'o/r', ref: 'v1.0.0' }), '`[标签]`: docs/t.md，而 [u](https://github.com/o/r/blob/v1.0.0/docs/u.md) 照改\n[adr4]: https://github.com/o/r/blob/v1.0.0/docs/adr/0004-x.md');
+});
+
+test('absolutizeLinks：围栏代码块（``` 与 ~~~）里整块不动，块前块后的照改', () => {
+  const src = [
+    '改写前：[a](docs/a.md)',
+    '```md',
+    '[b](docs/b.md)',
+    '[def]: docs/c.md',
+    '```',
+    '中间：[d](docs/d.md)',
+    '~~~',
+    '```', // 围栏里的另一种围栏符只是内容，不闭合
+    '[e](docs/e.md)',
+    '~~~',
+    '改写后：[f](docs/f.md)',
+  ].join('\n');
+  const want = [
+    '改写前：[a](https://github.com/o/r/blob/v1.0.0/docs/a.md)',
+    '```md',
+    '[b](docs/b.md)',
+    '[def]: docs/c.md',
+    '```',
+    '中间：[d](https://github.com/o/r/blob/v1.0.0/docs/d.md)',
+    '~~~',
+    '```',
+    '[e](docs/e.md)',
+    '~~~',
+    '改写后：[f](https://github.com/o/r/blob/v1.0.0/docs/f.md)',
+  ].join('\n');
+  assert.equal(absolutizeLinks(src, { repository: 'o/r', ref: 'v1.0.0' }), want);
+});
 test('absolutizeLinks：缺 repository 或 ref 直接报错，不发出坏链接', () => {
   assert.throws(() => absolutizeLinks('[a](docs/a.md)', { ref: 'v1' }), /repository/);
   assert.throws(() => absolutizeLinks('[a](docs/a.md)', { repository: 'o/r' }), /ref/);
